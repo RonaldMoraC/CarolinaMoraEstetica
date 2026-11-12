@@ -477,6 +477,7 @@ class CatalogView {
 
         const today = new Date();
         const minDate = today.toISOString().split('T')[0];
+        const defaultDate = this.getNextWorkingDate(today);
         const maxDate = new Date(today.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
 
         // Fetch professionals for this service
@@ -528,8 +529,8 @@ class CatalogView {
                 </div>
                 ${professionalsHTML}
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">Fecha</label>
-                    <input type="date" id="bookingDate" min="${minDate}" max="${maxDate}" value="${minDate}"
+                    <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">Fecha (Lunes a Sábado)</label>
+                    <input type="date" id="bookingDate" min="${minDate}" max="${maxDate}" value="${defaultDate}"
                         class="app-input w-full px-4 py-3 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-slate-700 dark:text-slate-300 font-medium">
                 </div>
                 <div>
@@ -599,6 +600,31 @@ class CatalogView {
         this.loadAvailableSlots(profId, selectedDate, this.currentServiceDuration);
     }
 
+    /**
+     * Verifica si una fecha en formato YYYY-MM-DD corresponde a domingo (0).
+     */
+    isSunday(dateStr) {
+        if (!dateStr) return false;
+        const parts = dateStr.split('-');
+        if (parts.length !== 3) return false;
+        const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+        return d.getDay() === 0;
+    }
+
+    /**
+     * Obtiene la fecha hábil más cercana a partir de una fecha base (avanza si es domingo).
+     */
+    getNextWorkingDate(baseDate) {
+        const d = new Date(baseDate || new Date());
+        while (d.getDay() === 0) {
+            d.setDate(d.getDate() + 1);
+        }
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+    }
+
     async loadAvailableSlots(profId, date, duration) {
         const container = document.getElementById('bookingTimeSlots');
         if (!container) return;
@@ -621,6 +647,22 @@ class CatalogView {
             return;
         }
 
+        // Validación inmediata en cliente: La estética no atiende los domingos
+        if (this.isSunday(date)) {
+            container.innerHTML = `
+                <div class="col-span-3 sm:col-span-4 p-3.5 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/30 rounded-xl text-center">
+                    <p class="text-xs font-semibold text-amber-800 dark:text-amber-300">
+                        <i class="fas fa-calendar-times mr-1"></i> La estética permanece cerrada los domingos
+                    </p>
+                    <p class="text-[11px] text-amber-700 dark:text-amber-400 mt-1">
+                        Nuestro horario de atención es de Lunes a Sábado de 08:00 a 18:00. Por favor selecciona otra fecha.
+                    </p>
+                </div>
+            `;
+            this.selectedBookingTime = null;
+            return;
+        }
+
         container.innerHTML = `
             <div class="col-span-3 sm:col-span-4 flex items-center justify-center gap-2 py-4 text-xs text-slate-500 dark:text-slate-400">
                 <i class="fas fa-spinner fa-spin text-brand-cyan"></i> Consultando disponibilidad en tiempo real...
@@ -630,9 +672,28 @@ class CatalogView {
         try {
             const endpoint = `/catalog/professionals/${profId}/schedules?date=${encodeURIComponent(date)}&duration=${duration || 30}&branch_id=1`;
             const response = await this.api.get(endpoint);
-            const slots = (response && response.data && Array.isArray(response.data.slots))
-                ? response.data.slots
-                : ((response && Array.isArray(response.slots)) ? response.slots : []);
+            const dataObj = response.data || response;
+
+            // Verificar si el backend indica que el día no es laborable (ej: día festivo oficial de Colombia)
+            if (dataObj && dataObj.is_working_day === false) {
+                const closureReason = dataObj.closure_reason || response.message || 'La estética no presta atención en esta fecha.';
+                container.innerHTML = `
+                    <div class="col-span-3 sm:col-span-4 p-3.5 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/30 rounded-xl text-center">
+                        <p class="text-xs font-semibold text-amber-800 dark:text-amber-300">
+                            <i class="fas fa-calendar-day mr-1"></i> ${escapeHtml(closureReason)}
+                        </p>
+                        <p class="text-[11px] text-amber-700 dark:text-amber-400 mt-1">
+                            Atendemos de Lunes a Sábado de 08:00 a 18:00 (excepto días festivos). Por favor selecciona un día hábil.
+                        </p>
+                    </div>
+                `;
+                this.selectedBookingTime = null;
+                return;
+            }
+
+            const slots = (dataObj && Array.isArray(dataObj.slots))
+                ? dataObj.slots
+                : ((Array.isArray(response.slots)) ? response.slots : []);
 
             if (slots.length === 0) {
                 container.innerHTML = `
@@ -697,6 +758,11 @@ class CatalogView {
 
         if (!dateInput || !dateInput.value) {
             this.alerts.warning('Por favor selecciona una fecha.');
+            return;
+        }
+
+        if (this.isSunday(dateInput.value)) {
+            this.alerts.warning('La estética permanece cerrada los domingos. Por favor selecciona una fecha de Lunes a Sábado.');
             return;
         }
 
@@ -1121,12 +1187,13 @@ class CitasView {
         const professionalId = (apptData && (apptData.professional_profile_id || apptData.professional_id)) || null;
 
         const today = new Date();
-        const minDate = new Date(today.getTime() + 60000).toISOString().split('T')[0]; // min: hoy
+        const minDate = today.toISOString().split('T')[0]; // min: hoy
+        const defaultReschedDate = AppClient.catalogView.getNextWorkingDate(today);
         const maxDate = new Date(today.getTime() + 60 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]; // max: 60 días
 
         // Estado interno del modal de reprogramación
         let reschedSelectedTime = null;
-        let reschedSelectedDate = minDate;
+        let reschedSelectedDate = defaultReschedDate;
 
         const bodyHTML = `
             <div class="space-y-4">
@@ -1141,8 +1208,8 @@ class CitasView {
 
                 <!-- Selector de Fecha -->
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">Nueva Fecha</label>
-                    <input type="date" id="reschedDate" min="${minDate}" max="${maxDate}" value="${minDate}"
+                    <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">Nueva Fecha (Lunes a Sábado)</label>
+                    <input type="date" id="reschedDate" min="${minDate}" max="${maxDate}" value="${defaultReschedDate}"
                         class="app-input w-full px-4 py-3 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-slate-700 dark:text-slate-300 font-medium">
                 </div>
 
@@ -1188,6 +1255,10 @@ class CitasView {
                             this.alerts.warning('Por favor selecciona una fecha.');
                             return;
                         }
+                        if (AppClient.catalogView.isSunday(dateVal)) {
+                            this.alerts.warning('La estética permanece cerrada los domingos. Por favor selecciona una fecha de Lunes a Sábado.');
+                            return;
+                        }
                         if (!reschedSelectedTime) {
                             this.alerts.warning('Por favor selecciona un horario disponible.');
                             return;
@@ -1229,6 +1300,22 @@ class CitasView {
                 return;
             }
 
+            // Validación en cliente: Domingos cerrado
+            if (AppClient.catalogView.isSunday(date)) {
+                container.innerHTML = `
+                    <div class="col-span-3 sm:col-span-4 p-3.5 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/30 rounded-xl text-center">
+                        <p class="text-xs font-semibold text-amber-800 dark:text-amber-300">
+                            <i class="fas fa-calendar-times mr-1"></i> La estética permanece cerrada los domingos
+                        </p>
+                        <p class="text-[11px] text-amber-700 dark:text-amber-400 mt-1">
+                            Nuestro horario de atención es de Lunes a Sábado de 08:00 a 18:00. Por favor selecciona otra fecha.
+                        </p>
+                    </div>
+                `;
+                reschedSelectedTime = null;
+                return;
+            }
+
             container.innerHTML = `
                 <div class="col-span-3 sm:col-span-4 flex items-center justify-center gap-2 py-4 text-xs text-slate-500 dark:text-slate-400">
                     <i class="fas fa-spinner fa-spin text-brand-cyan"></i> Consultando disponibilidad en tiempo real...
@@ -1238,9 +1325,28 @@ class CitasView {
             try {
                 const endpoint = `/catalog/professionals/${professionalId}/schedules?date=${encodeURIComponent(date)}&duration=${duration}&branch_id=1`;
                 const response = await this.api.get(endpoint);
-                const slots = (response && response.data && Array.isArray(response.data.slots))
-                    ? response.data.slots
-                    : ((response && Array.isArray(response.slots)) ? response.slots : []);
+                const dataObj = response.data || response;
+
+                // Verificar si el backend indica día no laborable (ej: festivo oficial)
+                if (dataObj && dataObj.is_working_day === false) {
+                    const closureReason = dataObj.closure_reason || response.message || 'La estética no presta atención en esta fecha.';
+                    container.innerHTML = `
+                        <div class="col-span-3 sm:col-span-4 p-3.5 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/30 rounded-xl text-center">
+                            <p class="text-xs font-semibold text-amber-800 dark:text-amber-300">
+                                <i class="fas fa-calendar-day mr-1"></i> ${escapeHtml(closureReason)}
+                            </p>
+                            <p class="text-[11px] text-amber-700 dark:text-amber-400 mt-1">
+                                Atendemos de Lunes a Sábado de 08:00 a 18:00 (excepto días festivos). Por favor selecciona un día hábil.
+                            </p>
+                        </div>
+                    `;
+                    reschedSelectedTime = null;
+                    return;
+                }
+
+                const slots = (dataObj && Array.isArray(dataObj.slots))
+                    ? dataObj.slots
+                    : ((Array.isArray(response.slots)) ? response.slots : []);
 
                 if (slots.length === 0) {
                     container.innerHTML = `

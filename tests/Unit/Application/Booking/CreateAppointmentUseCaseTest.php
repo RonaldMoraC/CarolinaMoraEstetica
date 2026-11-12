@@ -183,4 +183,118 @@ final class CreateAppointmentUseCaseTest extends TestCase
         $this->assertTrue($result['notification_enqueued']);
         $this->assertStringContainsString('https://wa.me/', $result['whatsapp_direct_url']);
     }
+
+    public function test_rejects_appointment_on_sunday(): void
+    {
+        $appointmentRepo = $this->createMock(AppointmentRepositoryInterface::class);
+        $serviceRepo = $this->createMock(ServiceRepositoryInterface::class);
+        $staffingRepo = $this->createMock(StaffingRepositoryInterface::class);
+        $auditService = new AuditService($this->createMock(AuditLogRepositoryInterface::class));
+        $pdo = $this->createMock(PDO::class);
+
+        $useCase = new CreateAppointmentUseCase(
+            $appointmentRepo,
+            $serviceRepo,
+            $staffingRepo,
+            $auditService,
+            $pdo
+        );
+
+        // 2026-11-15 es domingo
+        $dto = new CreateAppointmentDTO(7, 1, 10, 1, '2026-11-15', '10:00');
+
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessageMatches('/domingo/i');
+
+        $useCase->execute($dto);
+    }
+
+    public function test_rejects_appointment_on_colombian_holiday(): void
+    {
+        $appointmentRepo = $this->createMock(AppointmentRepositoryInterface::class);
+        $serviceRepo = $this->createMock(ServiceRepositoryInterface::class);
+        $staffingRepo = $this->createMock(StaffingRepositoryInterface::class);
+        $auditService = new AuditService($this->createMock(AuditLogRepositoryInterface::class));
+        $pdo = $this->createMock(PDO::class);
+
+        $useCase = new CreateAppointmentUseCase(
+            $appointmentRepo,
+            $serviceRepo,
+            $staffingRepo,
+            $auditService,
+            $pdo
+        );
+
+        // 2026-12-25 es Navidad (festivo nacional)
+        $dto = new CreateAppointmentDTO(7, 1, 10, 1, '2026-12-25', '10:00');
+
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessageMatches('/festivo/i');
+
+        $useCase->execute($dto);
+    }
+
+    public function test_rejects_appointment_outside_working_hours(): void
+    {
+        $appointmentRepo = $this->createMock(AppointmentRepositoryInterface::class);
+        $serviceRepo = $this->createMock(ServiceRepositoryInterface::class);
+        $staffingRepo = $this->createMock(StaffingRepositoryInterface::class);
+        $auditService = new AuditService($this->createMock(AuditLogRepositoryInterface::class));
+        $pdo = $this->createMock(PDO::class);
+
+        $serviceRepo->method('findById')->willReturn([
+            'service_id' => 7,
+            'name' => 'Corte',
+            'base_price' => 50000,
+            'duration_minutes' => 60
+        ]);
+
+        $useCase = new CreateAppointmentUseCase(
+            $appointmentRepo,
+            $serviceRepo,
+            $staffingRepo,
+            $auditService,
+            $pdo
+        );
+
+        // 2026-11-16 es festivo (Cartagena), usemos 2026-11-17 (martes hábil) a las 05:00 AM
+        $dto = new CreateAppointmentDTO(7, 1, 10, 1, '2026-11-17', '05:00');
+
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessageMatches('/fuera de la jornada/i');
+
+        $useCase->execute($dto);
+    }
+
+    public function test_rejects_appointment_during_lunch_break(): void
+    {
+        $appointmentRepo = $this->createMock(AppointmentRepositoryInterface::class);
+        $serviceRepo = $this->createMock(ServiceRepositoryInterface::class);
+        $staffingRepo = $this->createMock(StaffingRepositoryInterface::class);
+        $auditService = new AuditService($this->createMock(AuditLogRepositoryInterface::class));
+        $pdo = $this->createMock(PDO::class);
+
+        $serviceRepo->method('findById')->willReturn([
+            'service_id' => 7,
+            'name' => 'Corte',
+            'base_price' => 50000,
+            'duration_minutes' => 60
+        ]);
+
+        $useCase = new CreateAppointmentUseCase(
+            $appointmentRepo,
+            $serviceRepo,
+            $staffingRepo,
+            $auditService,
+            $pdo
+        );
+
+        // 2026-11-17 (martes hábil) a las 13:00 (almuerzo)
+        $dto = new CreateAppointmentDTO(7, 1, 10, 1, '2026-11-17', '13:00');
+
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessageMatches('/almuerzo/i');
+
+        $useCase->execute($dto);
+    }
 }

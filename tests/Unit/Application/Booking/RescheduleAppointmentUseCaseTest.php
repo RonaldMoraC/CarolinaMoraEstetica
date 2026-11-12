@@ -66,7 +66,7 @@ class RescheduleAppointmentUseCaseTest extends TestCase
             appointmentId: 42,
             userId: 7,
             userRole: 'CLIENT',
-            newScheduledDate: '2026-12-20',
+            newScheduledDate: '2026-12-21',
             newScheduledTime: '14:00',
             reason: 'Cambio de agenda'
         );
@@ -74,7 +74,7 @@ class RescheduleAppointmentUseCaseTest extends TestCase
         $result = $useCase->execute($dto);
 
         $this->assertSame(42, $result['appointment_id']);
-        $this->assertStringContainsString('2026-12-20', $result['new_scheduled_timestamp']);
+        $this->assertStringContainsString('2026-12-21', $result['new_scheduled_timestamp']);
         $this->assertStringContainsString('14:00:00', $result['new_scheduled_timestamp']);
     }
 
@@ -87,7 +87,7 @@ class RescheduleAppointmentUseCaseTest extends TestCase
 
         $useCase = new RescheduleAppointmentUseCase($repo, $audit);
 
-        $dto = new RescheduleAppointmentDTO(999, 7, 'CLIENT', '2026-12-20', '14:00');
+        $dto = new RescheduleAppointmentDTO(999, 7, 'CLIENT', '2026-12-21', '14:00');
 
         $this->expectException(NotFoundException::class);
         $useCase->execute($dto);
@@ -156,7 +156,7 @@ class RescheduleAppointmentUseCaseTest extends TestCase
 
         $useCase = new RescheduleAppointmentUseCase($repo, $audit);
 
-        $dto = new RescheduleAppointmentDTO(30, 7, 'CLIENT', '2026-12-20', '14:00');
+        $dto = new RescheduleAppointmentDTO(30, 7, 'CLIENT', '2026-12-21', '14:00');
 
         $this->expectException(ConflictException::class);
         $useCase->execute($dto);
@@ -175,9 +175,81 @@ class RescheduleAppointmentUseCaseTest extends TestCase
 
         $useCase = new RescheduleAppointmentUseCase($repo, $audit);
 
-        $dto = new RescheduleAppointmentDTO(50, 1, 'MANAGER', '2026-12-20', '14:00');
+        $dto = new RescheduleAppointmentDTO(50, 1, 'MANAGER', '2026-12-21', '14:00');
         $result = $useCase->execute($dto);
 
         $this->assertSame(50, $result['appointment_id']);
+    }
+
+    public function testShouldRejectRescheduleOnSunday(): void
+    {
+        $repo  = $this->createMock(AppointmentRepositoryInterface::class);
+        $audit = $this->makeAuditService();
+
+        $appt = $this->makeMockAppointment(60, 7, 3);
+        $repo->method('findById')->willReturn($appt);
+
+        $useCase = new RescheduleAppointmentUseCase($repo, $audit);
+
+        // 2026-12-20 es domingo
+        $dto = new RescheduleAppointmentDTO(60, 7, 'CLIENT', '2026-12-20', '10:00');
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessageMatches('/domingo/i');
+        $useCase->execute($dto);
+    }
+
+    public function testShouldRejectRescheduleOnColombianHoliday(): void
+    {
+        $repo  = $this->createMock(AppointmentRepositoryInterface::class);
+        $audit = $this->makeAuditService();
+
+        $appt = $this->makeMockAppointment(61, 7, 3);
+        $repo->method('findById')->willReturn($appt);
+
+        $useCase = new RescheduleAppointmentUseCase($repo, $audit);
+
+        // 2026-12-25 es festivo oficial (Navidad)
+        $dto = new RescheduleAppointmentDTO(61, 7, 'CLIENT', '2026-12-25', '10:00');
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessageMatches('/festivo/i');
+        $useCase->execute($dto);
+    }
+
+    public function testShouldRejectRescheduleOutsideBusinessHours(): void
+    {
+        $repo  = $this->createMock(AppointmentRepositoryInterface::class);
+        $audit = $this->makeAuditService();
+
+        $appt = $this->makeMockAppointment(62, 7, 3);
+        $repo->method('findById')->willReturn($appt);
+
+        $useCase = new RescheduleAppointmentUseCase($repo, $audit);
+
+        // 2026-12-21 a las 06:00 (antes de las 08:00)
+        $dto = new RescheduleAppointmentDTO(62, 7, 'CLIENT', '2026-12-21', '06:00');
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessageMatches('/fuera de la jornada/i');
+        $useCase->execute($dto);
+    }
+
+    public function testShouldRejectRescheduleDuringLunchBreak(): void
+    {
+        $repo  = $this->createMock(AppointmentRepositoryInterface::class);
+        $audit = $this->makeAuditService();
+
+        $appt = $this->makeMockAppointment(63, 7, 3);
+        $repo->method('findById')->willReturn($appt);
+
+        $useCase = new RescheduleAppointmentUseCase($repo, $audit);
+
+        // 2026-12-21 a las 13:30 (receso 13:00 a 14:00)
+        $dto = new RescheduleAppointmentDTO(63, 7, 'CLIENT', '2026-12-21', '13:30');
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessageMatches('/almuerzo/i');
+        $useCase->execute($dto);
     }
 }

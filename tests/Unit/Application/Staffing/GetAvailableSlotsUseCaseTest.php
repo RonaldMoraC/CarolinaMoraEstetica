@@ -116,4 +116,40 @@ class GetAvailableSlotsUseCaseTest extends TestCase
         $this->assertNotEmpty($slots);
         $this->assertSame('08:00', $slots[0]->getStart()->format('H:i'));
     }
+
+    public function testShouldReturnEmptySlotsOnSunday(): void
+    {
+        $staffingRepo = $this->createMock(StaffingRepositoryInterface::class);
+        $appointmentRepo = $this->createMock(AppointmentRepositoryInterface::class);
+
+        $useCase = new GetAvailableSlotsUseCase($staffingRepo, $appointmentRepo);
+
+        // 2026-11-15 es domingo
+        $slots = $useCase->execute(
+            1, 1,
+            new DateTimeImmutable('2026-11-15 00:00:00', new \DateTimeZone('America/Bogota')),
+            new DateTimeImmutable('2026-11-15 23:59:59', new \DateTimeZone('America/Bogota')),
+            30
+        );
+
+        $this->assertEmpty($slots, 'No deben generarse turnos disponibles en domingo');
+    }
+
+    public function testShouldReturnEmptySlotsOnColombianHoliday(): void
+    {
+        $staffingRepo = $this->createMock(StaffingRepositoryInterface::class);
+        $appointmentRepo = $this->createMock(AppointmentRepositoryInterface::class);
+
+        $useCase = new GetAvailableSlotsUseCase($staffingRepo, $appointmentRepo);
+
+        // 2026-12-25 es festivo oficial (Navidad)
+        $slots = $useCase->execute(
+            1, 1,
+            new DateTimeImmutable('2026-12-25 00:00:00', new \DateTimeZone('America/Bogota')),
+            new DateTimeImmutable('2026-12-25 23:59:59', new \DateTimeZone('America/Bogota')),
+            30
+        );
+
+        $this->assertEmpty($slots, 'No deben generarse turnos disponibles en día festivo');
+    }
 }

@@ -332,10 +332,14 @@ $lazyContainer = new class($logFilePath, $isProduction) {
                     $this->get(\App\Infrastructure\Shared\Audit\SystemAuditLogRepository::class)
                 ),
 
+            \App\Domain\Staffing\Services\BusinessHoursPolicy::class =>
+                new \App\Domain\Staffing\Services\BusinessHoursPolicy(),
+
             \App\Application\Staffing\GetAvailableSlots\GetAvailableSlotsUseCase::class =>
                 new \App\Application\Staffing\GetAvailableSlots\GetAvailableSlotsUseCase(
                     $this->get(\App\Infrastructure\Staffing\Persistence\PdoStaffingRepository::class),
-                    $this->get(\App\Infrastructure\Booking\Persistence\PdoAppointmentRepository::class)
+                    $this->get(\App\Infrastructure\Booking\Persistence\PdoAppointmentRepository::class),
+                    $this->get(\App\Domain\Staffing\Services\BusinessHoursPolicy::class)
                 ),
 
             \App\Application\Staffing\SaveSchedule\ConfigureScheduleUseCase::class =>
@@ -362,7 +366,8 @@ $lazyContainer = new class($logFilePath, $isProduction) {
                     $this->get(\App\Infrastructure\Staffing\Persistence\PdoStaffingRepository::class),
                     $this->get(\App\Application\Shared\Audit\AuditService::class),
                     $this->getPdo(),
-                    $this->get(\App\Infrastructure\Integration\WhatsApp\Persistence\PdoWaNotificationQueueRepository::class)
+                    $this->get(\App\Infrastructure\Integration\WhatsApp\Persistence\PdoWaNotificationQueueRepository::class),
+                    $this->get(\App\Domain\Staffing\Services\BusinessHoursPolicy::class)
                 ),
 
             \App\Application\Booking\CancelBooking\CancelAppointmentUseCase::class =>
@@ -374,7 +379,8 @@ $lazyContainer = new class($logFilePath, $isProduction) {
             \App\Application\Booking\RescheduleBooking\RescheduleAppointmentUseCase::class =>
                 new \App\Application\Booking\RescheduleBooking\RescheduleAppointmentUseCase(
                     $this->get(\App\Infrastructure\Booking\Persistence\PdoAppointmentRepository::class),
-                    $this->get(\App\Application\Shared\Audit\AuditService::class)
+                    $this->get(\App\Application\Shared\Audit\AuditService::class),
+                    $this->get(\App\Domain\Staffing\Services\BusinessHoursPolicy::class)
                 ),
 
             \App\Application\Booking\Operation\ExecuteCheckInUseCase::class =>
@@ -529,7 +535,8 @@ $lazyContainer = new class($logFilePath, $isProduction) {
             \App\Infrastructure\Staffing\Http\GetSlotsController::class =>
                 new \App\Infrastructure\Staffing\Http\GetSlotsController(
                     $this->get(\App\Domain\Staffing\Repositories\StaffingRepositoryInterface::class),
-                    $this->get(\App\Application\Staffing\GetAvailableSlots\GetAvailableSlotsUseCase::class)
+                    $this->get(\App\Application\Staffing\GetAvailableSlots\GetAvailableSlotsUseCase::class),
+                    $this->get(\App\Domain\Staffing\Services\BusinessHoursPolicy::class)
                 ),
 
             \App\Infrastructure\Staffing\Http\SaveScheduleController::class =>

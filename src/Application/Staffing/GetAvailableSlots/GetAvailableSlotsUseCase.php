@@ -6,6 +6,7 @@ namespace App\Application\Staffing\GetAvailableSlots;
 
 use App\Domain\Staffing\Repositories\StaffingRepositoryInterface;
 use App\Domain\Booking\Repositories\AppointmentRepositoryInterface;
+use App\Domain\Staffing\Services\BusinessHoursPolicy;
 use App\Domain\Shared\ValueObjects\TimeRange;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -13,10 +14,15 @@ use DateInterval;
 
 final class GetAvailableSlotsUseCase
 {
+    private readonly BusinessHoursPolicy $businessHoursPolicy;
+
     public function __construct(
         private readonly StaffingRepositoryInterface $staffingRepo,
-        private readonly AppointmentRepositoryInterface $appointmentRepo
-    ) {}
+        private readonly AppointmentRepositoryInterface $appointmentRepo,
+        ?BusinessHoursPolicy $businessHoursPolicy = null
+    ) {
+        $this->businessHoursPolicy = $businessHoursPolicy ?? new BusinessHoursPolicy();
+    }
 
     /**
      * Calcula las ranuras disponibles para un profesional en un rango de fechas.
@@ -50,10 +56,10 @@ final class GetAvailableSlotsUseCase
                     $professionalId,
                     $branchId,
                     $d,
-                    '08:00:00',
-                    '18:00:00',
-                    '13:00:00',
-                    '14:00:00'
+                    BusinessHoursPolicy::OPENING_TIME,
+                    BusinessHoursPolicy::CLOSING_TIME,
+                    BusinessHoursPolicy::LUNCH_START_TIME,
+                    BusinessHoursPolicy::LUNCH_END_TIME
                 );
             }
         }
@@ -66,12 +72,18 @@ final class GetAvailableSlotsUseCase
         );
 
         $availableSlots = [];
-        $tz = new DateTimeZone('America/Bogota');
+        $tz = new DateTimeZone(BusinessHoursPolicy::TIMEZONE);
         $now = new DateTimeImmutable('now', $tz);
 
         $currentDate = $startDate;
 
         while ($currentDate <= $endDate) {
+            // Verificar si el día es no laborable (Domingo o Festivo oficial de Colombia)
+            if (!$this->businessHoursPolicy->isWorkingDay($currentDate)) {
+                $currentDate = $currentDate->add(new DateInterval('P1D'));
+                continue;
+            }
+
             $dayOfWeek = (int)$currentDate->format('w'); // 0 (Domingo) a 6 (Sábado)
 
             foreach ($schedules as $schedule) {

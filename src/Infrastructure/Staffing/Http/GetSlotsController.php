@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace App\Infrastructure\Staffing\Http;
@@ -6,6 +7,7 @@ namespace App\Infrastructure\Staffing\Http;
 use App\Application\Staffing\GetAvailableSlots\GetAvailableSlotsUseCase;
 use App\Domain\Staffing\Entities\WorkSchedule;
 use App\Domain\Staffing\Repositories\StaffingRepositoryInterface;
+use App\Domain\Staffing\Services\BusinessHoursPolicy;
 use App\Infrastructure\Shared\Helpers\ResponseHelper;
 use App\Infrastructure\Shared\Errors\GlobalExceptionHandler;
 use DateTimeImmutable;
@@ -19,10 +21,15 @@ use DateTimeZone;
  */
 final class GetSlotsController
 {
+    private readonly BusinessHoursPolicy $businessHoursPolicy;
+
     public function __construct(
         private readonly StaffingRepositoryInterface $staffingRepository,
-        private readonly ?GetAvailableSlotsUseCase $getAvailableSlotsUseCase = null
-    ) {}
+        private readonly ?GetAvailableSlotsUseCase $getAvailableSlotsUseCase = null,
+        ?BusinessHoursPolicy $businessHoursPolicy = null
+    ) {
+        $this->businessHoursPolicy = $businessHoursPolicy ?? new BusinessHoursPolicy();
+    }
 
     public function handle(array $params = []): void
     {
@@ -55,34 +62,46 @@ final class GetSlotsController
             }, $schedules);
 
             $slots = [];
+            $isWorkingDay = true;
+            $closureReason = null;
 
             // Si se suministró fecha y se dispone del caso de uso de ranuras
-            if ($date !== '' && $this->getAvailableSlotsUseCase !== null) {
-                $tz = new DateTimeZone('America/Bogota');
-                $startDate = new DateTimeImmutable($date . ' 00:00:00', $tz);
-                $endDate   = new DateTimeImmutable($date . ' 23:59:59', $tz);
+            if ($date !== '') {
+                $tz = new DateTimeZone(BusinessHoursPolicy::TIMEZONE);
+                $consultedDate = new DateTimeImmutable($date . ' 00:00:00', $tz);
+                $isWorkingDay = $this->businessHoursPolicy->isWorkingDay($consultedDate);
+                $closureReason = $this->businessHoursPolicy->getClosureReason($consultedDate);
 
-                $availableTimeRanges = $this->getAvailableSlotsUseCase->execute(
-                    $professionalId,
-                    $branchId,
-                    $startDate,
-                    $endDate,
-                    $duration
-                );
+                if ($isWorkingDay && $this->getAvailableSlotsUseCase !== null) {
+                    $startDate = $consultedDate;
+                    $endDate   = new DateTimeImmutable($date . ' 23:59:59', $tz);
 
-                foreach ($availableTimeRanges as $tr) {
-                    $slots[] = $tr->getStart()->format('H:i');
+                    $availableTimeRanges = $this->getAvailableSlotsUseCase->execute(
+                        $professionalId,
+                        $branchId,
+                        $startDate,
+                        $endDate,
+                        $duration
+                    );
+
+                    foreach ($availableTimeRanges as $tr) {
+                        $slots[] = $tr->getStart()->format('H:i');
+                    }
                 }
             }
+
+            $message = $closureReason ?? 'Horarios y disponibilidad consultados exitosamente.';
 
             ResponseHelper::json(
                 statusCode: 200,
                 success: true,
-                message: 'Horarios y disponibilidad consultados exitosamente.',
+                message: $message,
                 data: [
                     'professional_id' => $professionalId,
                     'branch_id'       => $branchId,
                     'date'            => $date !== '' ? $date : null,
+                    'is_working_day'  => $isWorkingDay,
+                    'closure_reason'  => $closureReason,
                     'slots'           => $slots,
                     'available_slots' => $slots,
                     'schedules'       => $schedulesData

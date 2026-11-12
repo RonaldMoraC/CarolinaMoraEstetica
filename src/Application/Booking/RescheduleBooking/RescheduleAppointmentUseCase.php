@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Application\Booking\RescheduleBooking;
 
 use App\Domain\Booking\Repositories\AppointmentRepositoryInterface;
+use App\Domain\Staffing\Services\BusinessHoursPolicy;
 use App\Application\Shared\Audit\AuditService;
 use App\Infrastructure\Shared\Errors\Exceptions\NotFoundException;
 use App\Domain\Shared\Exceptions\DomainException;
@@ -26,10 +27,15 @@ use DateInterval;
  */
 class RescheduleAppointmentUseCase
 {
+    private readonly BusinessHoursPolicy $businessHoursPolicy;
+
     public function __construct(
         private readonly AppointmentRepositoryInterface $appointmentRepo,
-        private readonly AuditService $auditService
-    ) {}
+        private readonly AuditService $auditService,
+        ?BusinessHoursPolicy $businessHoursPolicy = null
+    ) {
+        $this->businessHoursPolicy = $businessHoursPolicy ?? new BusinessHoursPolicy();
+    }
 
     /**
      * @param RescheduleAppointmentDTO $dto
@@ -85,6 +91,12 @@ class RescheduleAppointmentUseCase
             throw new DomainException("No es posible reprogramar una cita a una fecha u hora pasada.");
         }
 
+        // Validar política de días laborables (MEDIO-05: domingos y festivos)
+        if (!$this->businessHoursPolicy->isWorkingDay($newStartTimestamp)) {
+            $reason = $this->businessHoursPolicy->getClosureReason($newStartTimestamp) ?? 'Día no laborable';
+            throw new DomainException("No es posible reprogramar citas para esta fecha ({$reason}). La estética atiende de Lunes a Sábado de 08:00 a 18:00.");
+        }
+
         // 5. Calcular la duración del servicio en minutos
         $durationSeconds = $appointment->getEstimatedEndTimestamp()->getTimestamp() - $appointment->getScheduledTimestamp()->getTimestamp();
         $durationMinutes = (int) ($durationSeconds / 60);
@@ -93,6 +105,15 @@ class RescheduleAppointmentUseCase
         }
 
         $newEndTimestamp = $newStartTimestamp->add(new DateInterval("PT{$durationMinutes}M"));
+
+        // Validar jornada de atención y receso de almuerzo
+        if (!$this->businessHoursPolicy->isWithinWorkingHours($newStartTimestamp, $newEndTimestamp)) {
+            throw new DomainException("El nuevo horario solicitado está fuera de la jornada de atención de la estética (08:00 a 18:00).");
+        }
+
+        if ($this->businessHoursPolicy->overlapsWithLunch($newStartTimestamp, $newEndTimestamp)) {
+            throw new DomainException("El nuevo horario solicitado coincide con el receso de almuerzo del personal (13:00 a 14:00).");
+        }
 
         $newStartFormatted = $newStartTimestamp->format('Y-m-d H:i:s');
         $newEndFormatted   = $newEndTimestamp->format('Y-m-d H:i:s');

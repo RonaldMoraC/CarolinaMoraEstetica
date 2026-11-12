@@ -7,6 +7,7 @@ use App\Domain\Booking\Repositories\AppointmentRepositoryInterface;
 use App\Domain\Booking\Repositories\NotificationQueueRepositoryInterface;
 use App\Domain\Catalog\Repositories\ServiceRepositoryInterface;
 use App\Domain\Staffing\Repositories\StaffingRepositoryInterface;
+use App\Domain\Staffing\Services\BusinessHoursPolicy;
 use App\Application\Shared\Audit\AuditService;
 use App\Application\Booking\Validators\CreateAppointmentValidator;
 use App\Infrastructure\Shared\Errors\Exceptions\ConflictException;
@@ -35,6 +36,7 @@ class CreateAppointmentUseCase
     private AuditService                   $auditService;
     private PDO                            $pdo;
     private ?NotificationQueueRepositoryInterface $notificationQueueRepo;
+    private BusinessHoursPolicy            $businessHoursPolicy;
 
     public function __construct(
         AppointmentRepositoryInterface $appointmentRepo,
@@ -42,7 +44,8 @@ class CreateAppointmentUseCase
         StaffingRepositoryInterface    $staffingRepo,
         AuditService                   $auditService,
         PDO                            $pdo,
-        ?NotificationQueueRepositoryInterface $notificationQueueRepo = null
+        ?NotificationQueueRepositoryInterface $notificationQueueRepo = null,
+        ?BusinessHoursPolicy           $businessHoursPolicy = null
     ) {
         $this->appointmentRepo = $appointmentRepo;
         $this->serviceRepo     = $serviceRepo;
@@ -50,6 +53,7 @@ class CreateAppointmentUseCase
         $this->auditService    = $auditService;
         $this->pdo             = $pdo;
         $this->notificationQueueRepo = $notificationQueueRepo;
+        $this->businessHoursPolicy = $businessHoursPolicy ?? new BusinessHoursPolicy();
     }
 
     /**
@@ -70,11 +74,17 @@ class CreateAppointmentUseCase
             $dto->scheduledTime
         );
 
-        $tz = new DateTimeZone('America/Bogota');
+        $tz = new DateTimeZone(BusinessHoursPolicy::TIMEZONE);
         $scheduledTs = new DateTimeImmutable($dto->scheduledDate . ' ' . $dto->scheduledTime, $tz);
 
-        // Determinar el día de la semana (1 = Lunes, ..., 7 = Domingo)
-        $dayOfWeek = (int) $scheduledTs->format('N');
+        // Validar política de horarios y días no laborables (MEDIO-05)
+        if (!$this->businessHoursPolicy->isWorkingDay($scheduledTs)) {
+            $reason = $this->businessHoursPolicy->getClosureReason($scheduledTs) ?? 'Día no laborable';
+            throw new DomainException("No es posible agendar citas en esta fecha ({$reason}). La estética atiende de Lunes a Sábado de 08:00 a 18:00.");
+        }
+
+        // Determinar el día de la semana (0 = Domingo, 1 = Lunes, ..., 6 = Sábado)
+        $dayOfWeek = (int) $scheduledTs->format('w');
 
         // 2. Obtener servicio para precio y duración
         $service = $this->serviceRepo->findById($dto->serviceId);
@@ -86,6 +96,16 @@ class CreateAppointmentUseCase
         $durationMinutes = (int) ($service['duration_minutes'] ?? 60);
 
         $estimatedEndTs = $scheduledTs->modify("+{$durationMinutes} minutes");
+
+        // Validar que el intervalo esté dentro del horario de atención de la estética
+        if (!$this->businessHoursPolicy->isWithinWorkingHours($scheduledTs, $estimatedEndTs)) {
+            throw new DomainException("El horario solicitado está fuera de la jornada de atención de la estética (08:00 a 18:00).");
+        }
+
+        // Validar que no se solape con el receso de almuerzo
+        if ($this->businessHoursPolicy->overlapsWithLunch($scheduledTs, $estimatedEndTs)) {
+            throw new DomainException("El horario solicitado coincide con el receso de almuerzo del personal (13:00 a 14:00).");
+        }
 
         // 3. Iniciar Transacción y Bloqueo Pesimista (Skill 2)
         try {
