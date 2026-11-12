@@ -129,6 +129,8 @@ $router->group('/api/v1/staffing', function(Router $r) {
 $router->group('/api/v1/auth', function(Router $r) {
     $r->get('/me', [MeController::class, 'handle']);
     $r->put('/me/profile', [UpdateProfileController::class, 'handle']);
+    $r->patch('/me/profile', [UpdateProfileController::class, 'handle']);
+    $r->put('/me', [UpdateProfileController::class, 'handle']);
     $r->patch('/me', [UpdateProfileController::class, 'handle']);
     $r->post('/logout', [LogoutController::class, 'handle']);
 }, [AuthMiddleware::class]);

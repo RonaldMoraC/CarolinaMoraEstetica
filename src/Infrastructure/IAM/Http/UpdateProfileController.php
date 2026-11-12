@@ -57,14 +57,14 @@ final class UpdateProfileController
         }
 
         try {
-            // 3. Sanitización y Validación Perimetral (Skill 10)
-            $firstName = trim((string)($body['first_name'] ?? ''));
-            $lastName  = trim((string)($body['last_name'] ?? ''));
-            $phone     = trim((string)($body['phone'] ?? ''));
-            $email     = trim((string)($body['email'] ?? ''));
+            // 3. Sanitización y Validación Perimetral (Skill 10 / F-03)
+            $firstName = array_key_exists('first_name', $body) ? trim((string)$body['first_name']) : null;
+            $lastName  = array_key_exists('last_name', $body) ? trim((string)$body['last_name']) : null;
+            $phone     = array_key_exists('phone', $body) ? trim((string)$body['phone']) : null;
+            $email     = array_key_exists('email', $body) ? trim((string)$body['email']) : null;
             $password  = isset($body['password']) && $body['password'] !== '' ? (string)$body['password'] : null;
 
-            // Ficha clínica y preferencias de estética (MEDIO-04)
+            // Ficha clínica y preferencias de estética (MEDIO-04 / F-03)
             $medicalNotesAllergies = array_key_exists('medical_notes_allergies', $body)
                 ? (is_null($body['medical_notes_allergies']) ? '' : trim((string)$body['medical_notes_allergies']))
                 : (array_key_exists('allergies', $body) ? trim((string)$body['allergies']) : null);
@@ -73,12 +73,12 @@ final class UpdateProfileController
                 ? (is_null($body['preferences']) ? '' : trim((string)$body['preferences']))
                 : (array_key_exists('consumption_preferences', $body) ? trim((string)$body['consumption_preferences']) : null);
 
-            if ($firstName === '' || $lastName === '' || $phone === '' || $email === '') {
-                throw new InvalidArgumentException('Faltan campos obligatorios para actualizar el perfil.');
+            if ($email !== null && $email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                throw new InvalidArgumentException('El formato del correo electrónico no es válido.');
             }
 
-            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                throw new InvalidArgumentException('El formato del correo electrónico no es válido.');
+            if ($firstName === null && $lastName === null && $phone === null && $email === null && $password === null && $medicalNotesAllergies === null && $preferences === null) {
+                throw new InvalidArgumentException('Debe proporcionar al menos un campo para actualizar.');
             }
 
             // 4. Ejecución del Caso de Uso (Skill 1)

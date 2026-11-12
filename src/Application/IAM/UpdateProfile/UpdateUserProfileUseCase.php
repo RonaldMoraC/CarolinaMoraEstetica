@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\Application\IAM\UpdateProfile;
 
 use App\Domain\IAM\Repositories\UserRepositoryInterface;
-use App\Infrastructure\Shared\Audit\SystemAuditLogRepository;
+use App\Infrastructure\Shared\Audit\AuditLogRepositoryInterface;
 use App\Infrastructure\Shared\Errors\Exceptions\NotFoundException;
 use App\Domain\Shared\Exceptions\DomainException;
 use PDO;
@@ -25,7 +25,7 @@ final class UpdateUserProfileUseCase
 {
     public function __construct(
         private UserRepositoryInterface $userRepository,
-        private SystemAuditLogRepository $auditLogRepository,
+        private AuditLogRepositoryInterface $auditLogRepository,
         private PDO $pdo
     ) {}
 
@@ -52,14 +52,19 @@ final class UpdateUserProfileUseCase
             throw new NotFoundException("Perfil de usuario no encontrado.");
         }
 
+        $email = $dto->email !== null && trim($dto->email) !== '' ? trim($dto->email) : (string)($oldData['email'] ?? '');
+        $phone = $dto->phone !== null && trim($dto->phone) !== '' ? trim($dto->phone) : (string)($oldData['auth_phone'] ?? '');
+        $firstName = $dto->firstName !== null && trim($dto->firstName) !== '' ? trim($dto->firstName) : (string)($oldData['first_name'] ?? '');
+        $lastName = $dto->lastName !== null && trim($dto->lastName) !== '' ? trim($dto->lastName) : (string)($oldData['last_name'] ?? '');
+
         // 2. Validar duplicidad de email (Skill 10)
-        if ($oldData['email'] !== $dto->email) {
+        if ($dto->email !== null && $oldData['email'] !== $email) {
             $stmtCheck = $this->pdo->prepare("SELECT user_id FROM user WHERE email = :email AND user_id != :id LIMIT 1");
-            $stmtCheck->bindValue(':email', $dto->email, PDO::PARAM_STR);
+            $stmtCheck->bindValue(':email', $email, PDO::PARAM_STR);
             $stmtCheck->bindValue(':id', $userId, PDO::PARAM_INT);
             $stmtCheck->execute();
             if ($stmtCheck->fetch()) {
-                throw new DomainException("El correo electrónico '{$dto->email}' ya está registrado por otro usuario.");
+                throw new DomainException("El correo electrónico '{$email}' ya está registrado por otro usuario.");
             }
         }
 
@@ -70,10 +75,10 @@ final class UpdateUserProfileUseCase
             // 3. Actualizar tabla user (email, auth_phone, first_name, last_name y opcionalmente password)
             $sqlUser = "UPDATE user SET email = :email, auth_phone = :phone, first_name = :first, last_name = :last, updated_at = NOW()";
             $paramsUser = [
-                ':email' => $dto->email,
-                ':phone' => $dto->phone,
-                ':first' => $dto->firstName,
-                ':last'  => $dto->lastName,
+                ':email' => $email,
+                ':phone' => $phone,
+                ':first' => $firstName,
+                ':last'  => $lastName,
                 ':id'    => $userId
             ];
 
@@ -89,8 +94,11 @@ final class UpdateUserProfileUseCase
             }
             $stmtUser->execute();
 
-            // 4. Actualizar o insertar en client_profile (alergias y preferencias) (MEDIO-04)
+            // 4. Actualizar o insertar en client_profile (alergias y preferencias) (MEDIO-04 / F-03)
             if ($dto->medicalNotesAllergies !== null || $dto->preferences !== null) {
+                $allergies = $dto->medicalNotesAllergies !== null ? $dto->medicalNotesAllergies : ($oldData['medical_notes_allergies'] ?? null);
+                $preferences = $dto->preferences !== null ? $dto->preferences : ($oldData['consumption_preferences'] ?? null);
+
                 $sqlClient = "INSERT INTO client_profile (client_profile_id, medical_notes_allergies, consumption_preferences)
                               VALUES (:cid, :allergies, :preferences)
                               ON DUPLICATE KEY UPDATE
@@ -100,24 +108,20 @@ final class UpdateUserProfileUseCase
 
                 $stmtClient = $this->pdo->prepare($sqlClient);
                 $stmtClient->bindValue(':cid', $userId, PDO::PARAM_INT);
-                $stmtClient->bindValue(':allergies', $dto->medicalNotesAllergies, $dto->medicalNotesAllergies !== null ? PDO::PARAM_STR : PDO::PARAM_NULL);
-                $stmtClient->bindValue(':preferences', $dto->preferences, $dto->preferences !== null ? PDO::PARAM_STR : PDO::PARAM_NULL);
+                $stmtClient->bindValue(':allergies', $allergies, $allergies !== null ? PDO::PARAM_STR : PDO::PARAM_NULL);
+                $stmtClient->bindValue(':preferences', $preferences, $preferences !== null ? PDO::PARAM_STR : PDO::PARAM_NULL);
                 $stmtClient->execute();
             }
 
             // 5. Registro de Auditoría Forense (Skill 9)
             $newValues = [
-                'email'      => $dto->email,
-                'phone'      => $dto->phone,
-                'first_name' => $dto->firstName,
-                'last_name'  => $dto->lastName
+                'email'                   => $email,
+                'phone'                   => $phone,
+                'first_name'              => $firstName,
+                'last_name'               => $lastName,
+                'medical_notes_allergies' => $dto->medicalNotesAllergies !== null ? $dto->medicalNotesAllergies : ($oldData['medical_notes_allergies'] ?? null),
+                'preferences'             => $dto->preferences !== null ? $dto->preferences : ($oldData['consumption_preferences'] ?? null),
             ];
-            if ($dto->medicalNotesAllergies !== null) {
-                $newValues['medical_notes_allergies'] = $dto->medicalNotesAllergies;
-            }
-            if ($dto->preferences !== null) {
-                $newValues['consumption_preferences'] = $dto->preferences;
-            }
 
             $this->auditLogRepository->insert(
                 actorId: $userId,

@@ -11,10 +11,10 @@ namespace App\Application\IAM\UpdateProfile;
 final readonly class UpdateProfileDTO
 {
     public function __construct(
-        public string $firstName,
-        public string $lastName,
-        public string $phone,
-        public string $email,
+        public ?string $firstName = null,
+        public ?string $lastName = null,
+        public ?string $phone = null,
+        public ?string $email = null,
         public ?string $password = null,
         public ?string $medicalNotesAllergies = null,
         public ?string $preferences = null
