@@ -235,9 +235,19 @@ class ModalManager {
         footer.innerHTML = '';
         buttons.forEach(btn => {
             const button = document.createElement('button');
+            button.type = 'button';
             button.className = btn.class || 'px-4 py-2 bg-brand-cyan text-white font-semibold text-sm rounded-xl hover:bg-brand-cyanHover transition';
-            button.textContent = btn.label;
-            button.addEventListener('click', () => {
+            button.innerHTML = btn.label;
+            if (btn.id) button.id = btn.id;
+            if (btn.disabled) {
+                button.disabled = true;
+                button.setAttribute('aria-disabled', 'true');
+            }
+            button.addEventListener('click', (e) => {
+                if (button.disabled) {
+                    e.preventDefault();
+                    return;
+                }
                 if (btn.onClick) btn.onClick();
                 if (btn.close !== false) this.close();
             });
@@ -482,17 +492,20 @@ class CatalogView {
 
         // Fetch professionals for this service
         let professionals = [];
+        let professionalsError = false;
         try {
             const result = await this.api.get('/catalog/services/' + id + '/professionals');
             const data = result.data || result;
             professionals = Array.isArray(data) ? data : (data.professionals || []);
         } catch (e) {
-            // If API fails, proceed without professionals
+            professionalsError = true;
         }
+
+        const hasProfessionals = professionals.length > 0;
 
         // Build professionals selector HTML
         let professionalsHTML = '';
-        if (professionals.length > 0) {
+        if (hasProfessionals) {
             professionalsHTML = `
                 <div>
                     <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">Profesional</label>
@@ -507,16 +520,70 @@ class CatalogView {
                     </div>
                 </div>
             `;
+        } else if (professionalsError) {
+            professionalsHTML = `
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">Profesional</label>
+                    <div class="p-3 bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800/30 rounded-xl text-center">
+                        <p class="text-xs font-semibold text-rose-700 dark:text-rose-300">
+                            <i class="fas fa-exclamation-triangle mr-1"></i> No se pudo cargar la lista de profesionales
+                        </p>
+                        <p class="text-[11px] text-rose-600 dark:text-rose-400 mt-1">
+                            Ocurrió un error de conexión al consultar el personal. Por favor intenta de nuevo más tarde.
+                        </p>
+                    </div>
+                </div>
+            `;
         } else {
             professionalsHTML = `
                 <div>
                     <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">Profesional</label>
-                    <p class="text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 p-2.5 rounded-xl border border-amber-200 dark:border-amber-800/30">
-                        <i class="fas fa-info-circle mr-1"></i> No hay profesionales asignados para este servicio en este momento.
-                    </p>
+                    <div class="p-3.5 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/30 rounded-xl text-center">
+                        <p class="text-xs font-semibold text-amber-800 dark:text-amber-300">
+                            <i class="fas fa-user-clock mr-1"></i> Sin especialistas asignados actualmente
+                        </p>
+                        <p class="text-[11px] text-amber-700 dark:text-amber-400 mt-1">
+                            No hay profesionales asignados para este servicio en este momento.
+                        </p>
+                        <a href="https://wa.me/573001234567?text=${encodeURIComponent('Hola, quisiera consultar disponibilidad para el servicio: ' + name)}" target="_blank"
+                           class="inline-flex items-center gap-1.5 mt-2 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition shadow-sm">
+                            <i class="fab fa-whatsapp"></i> Consultar por WhatsApp
+                        </a>
+                    </div>
                 </div>
             `;
         }
+
+        const dateSectionHTML = hasProfessionals ? `
+            <div>
+                <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">Fecha (Lunes a Sábado)</label>
+                <input type="date" id="bookingDate" min="${minDate}" max="${maxDate}" value="${defaultDate}"
+                    class="app-input w-full px-4 py-3 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-slate-700 dark:text-slate-300 font-medium">
+            </div>
+            <div>
+                <div class="flex items-center justify-between mb-2">
+                    <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Horarios Disponibles</label>
+                    <span id="bookingDurationBadge" class="text-[11px] text-slate-400 font-normal">Turnos de ${duration} min</span>
+                </div>
+                <div class="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-48 overflow-y-auto p-1" id="bookingTimeSlots">
+                    <div class="col-span-3 sm:col-span-4 text-center py-4 text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-white/5 rounded-xl border border-slate-200 dark:border-white/10">
+                        <i class="fas fa-hand-pointer mr-1.5 text-brand-cyan"></i> Selecciona un profesional para consultar horarios disponibles
+                    </div>
+                </div>
+            </div>
+        ` : `
+            <div>
+                <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">Fecha</label>
+                <input type="date" id="bookingDate" disabled value="${defaultDate}"
+                    class="app-input w-full px-4 py-3 bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-slate-400 font-medium cursor-not-allowed opacity-60">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">Horarios Disponibles</label>
+                <div class="p-4 text-center text-xs text-slate-400 bg-slate-50 dark:bg-white/5 rounded-xl border border-dashed border-slate-200 dark:border-white/10">
+                    <i class="fas fa-ban mr-1.5 text-slate-400"></i> No es posible consultar horarios sin un especialista asignado
+                </div>
+            </div>
+        `;
 
         const bodyHTML = `
             <div class="space-y-4">
@@ -528,22 +595,7 @@ class CatalogView {
                     </div>
                 </div>
                 ${professionalsHTML}
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">Fecha (Lunes a Sábado)</label>
-                    <input type="date" id="bookingDate" min="${minDate}" max="${maxDate}" value="${defaultDate}"
-                        class="app-input w-full px-4 py-3 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-slate-700 dark:text-slate-300 font-medium">
-                </div>
-                <div>
-                    <div class="flex items-center justify-between mb-2">
-                        <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Horarios Disponibles</label>
-                        <span id="bookingDurationBadge" class="text-[11px] text-slate-400 font-normal">Turnos de ${duration} min</span>
-                    </div>
-                    <div class="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-48 overflow-y-auto p-1" id="bookingTimeSlots">
-                        <div class="col-span-3 sm:col-span-4 text-center py-4 text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-white/5 rounded-xl border border-slate-200 dark:border-white/10">
-                            <i class="fas fa-hand-pointer mr-1.5 text-brand-cyan"></i> Selecciona un profesional para consultar horarios disponibles
-                        </div>
-                    </div>
-                </div>
+                ${dateSectionHTML}
                 <div>
                     <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">Notas (opcional)</label>
                     <textarea id="bookingNotes" rows="2" placeholder="Observaciones especiales, alergias o preferencias..."
@@ -555,18 +607,33 @@ class CatalogView {
         this.selectedBookingTime = null;
         this.selectedProfessionalId = null;
 
+        const modalButtons = [
+            { label: 'Cancelar', class: 'px-4 py-2 border-2 border-slate-300 dark:border-white/20 text-slate-600 dark:text-slate-300 text-sm font-semibold rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 transition' }
+        ];
+
+        if (hasProfessionals) {
+            modalButtons.push({
+                id: 'btnConfirmBooking',
+                label: '<i class="fas fa-user-clock mr-1.5"></i>Selecciona un Profesional',
+                class: 'px-4 py-2 bg-slate-300 dark:bg-white/10 text-slate-500 dark:text-slate-400 font-semibold text-sm rounded-xl cursor-not-allowed opacity-50 transition shadow-none',
+                disabled: true,
+                onClick: () => this.confirmBooking(id, name, price),
+                close: false
+            });
+        } else {
+            modalButtons.push({
+                id: 'btnConfirmBooking',
+                label: '<i class="fas fa-ban mr-1.5"></i>Sin Especialistas Disponibles',
+                class: 'px-4 py-2 bg-slate-200 dark:bg-white/10 text-slate-400 font-semibold text-sm rounded-xl cursor-not-allowed opacity-40 transition shadow-none',
+                disabled: true,
+                close: false
+            });
+        }
+
         this.modal.open({
             title: 'Reservar: ' + escapeHtml(name),
             body: bodyHTML,
-            buttons: [
-                { label: 'Cancelar', class: 'px-4 py-2 border-2 border-slate-300 dark:border-white/20 text-slate-600 dark:text-slate-300 text-sm font-semibold rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 transition' },
-                {
-                    label: 'Confirmar Cita',
-                    class: 'px-4 py-2 bg-brand-cyan text-white font-semibold text-sm rounded-xl hover:bg-brand-cyanHover transition shadow-sm',
-                    onClick: () => this.confirmBooking(id, name, price),
-                    close: false
-                }
-            ]
+            buttons: modalButtons
         });
 
         // Configurar listener reactivo para cambio de fecha
@@ -595,9 +662,40 @@ class CatalogView {
             btn.classList.toggle('bg-brand-cyanLight', !isActive);
         });
 
+        this.updateBookingButtonState();
+
         const dateInput = document.getElementById('bookingDate');
         const selectedDate = dateInput ? dateInput.value : '';
         this.loadAvailableSlots(profId, selectedDate, this.currentServiceDuration);
+    }
+
+    /**
+     * Actualiza reactivamente el estado y mensaje del botón Confirmar Cita (MEDIO-06).
+     */
+    updateBookingButtonState() {
+        const btn = document.getElementById('btnConfirmBooking');
+        if (!btn) return;
+
+        if (!this.selectedProfessionalId) {
+            btn.disabled = true;
+            btn.className = 'px-4 py-2 bg-slate-300 dark:bg-white/10 text-slate-500 dark:text-slate-400 font-semibold text-sm rounded-xl cursor-not-allowed opacity-50 transition shadow-none';
+            btn.innerHTML = '<i class="fas fa-user-clock mr-1.5"></i>Selecciona un Profesional';
+            btn.setAttribute('aria-disabled', 'true');
+            return;
+        }
+
+        if (!this.selectedBookingTime) {
+            btn.disabled = true;
+            btn.className = 'px-4 py-2 bg-slate-300 dark:bg-white/10 text-slate-500 dark:text-slate-400 font-semibold text-sm rounded-xl cursor-not-allowed opacity-50 transition shadow-none';
+            btn.innerHTML = '<i class="fas fa-clock mr-1.5"></i>Selecciona un Horario';
+            btn.setAttribute('aria-disabled', 'true');
+            return;
+        }
+
+        btn.disabled = false;
+        btn.className = 'px-4 py-2 bg-brand-cyan text-white font-semibold text-sm rounded-xl hover:bg-brand-cyanHover transition shadow-sm cursor-pointer';
+        btn.innerHTML = '<i class="fas fa-check mr-1.5"></i>Confirmar Cita';
+        btn.removeAttribute('aria-disabled');
     }
 
     /**
@@ -660,6 +758,7 @@ class CatalogView {
                 </div>
             `;
             this.selectedBookingTime = null;
+            this.updateBookingButtonState();
             return;
         }
 
@@ -688,6 +787,7 @@ class CatalogView {
                     </div>
                 `;
                 this.selectedBookingTime = null;
+                this.updateBookingButtonState();
                 return;
             }
 
@@ -707,6 +807,7 @@ class CatalogView {
                     </div>
                 `;
                 this.selectedBookingTime = null;
+                this.updateBookingButtonState();
                 return;
             }
 
@@ -722,6 +823,7 @@ class CatalogView {
                 this.selectTimeSlot(this.selectedBookingTime);
             } else {
                 this.selectedBookingTime = null;
+                this.updateBookingButtonState();
             }
         } catch (error) {
             container.innerHTML = `
@@ -733,6 +835,7 @@ class CatalogView {
                 </div>
             `;
             this.selectedBookingTime = null;
+            this.updateBookingButtonState();
         }
     }
 
@@ -745,6 +848,7 @@ class CatalogView {
             btn.classList.toggle('border-brand-cyan', isActive);
             btn.classList.toggle('bg-brand-cyanLight', !isActive);
         });
+        this.updateBookingButtonState();
     }
 
     async confirmBooking(serviceId, name, price) {
@@ -752,7 +856,8 @@ class CatalogView {
         const notesInput = document.getElementById('bookingNotes');
 
         if (!this.selectedProfessionalId) {
-            this.alerts.warning('Por favor selecciona un profesional.');
+            this.alerts.warning('Por favor selecciona un profesional asignado para tu cita.');
+            this.updateBookingButtonState();
             return;
         }
 
