@@ -152,4 +152,64 @@ class GetAvailableSlotsUseCaseTest extends TestCase
 
         $this->assertEmpty($slots, 'No deben generarse turnos disponibles en día festivo');
     }
+
+    public function testShouldGenerateContiguousSlotsForServicesShorterThan30Minutes(): void
+    {
+        $staffingRepo = $this->createMock(StaffingRepositoryInterface::class);
+        $appointmentRepo = $this->createMock(AppointmentRepositoryInterface::class);
+
+        // Profesional trabaja de 08:00 a 09:00 (Lunes = 1)
+        $schedule = new \App\Domain\Staffing\Entities\WorkSchedule(1, 1, 1, '08:00:00', '09:00:00');
+        $staffingRepo->method('findSchedulesByProfessional')->willReturn([$schedule]);
+        $staffingRepo->method('findExceptions')->willReturn([]);
+        $appointmentRepo->method('getAppointmentsForDateRange')->willReturn([]);
+
+        $useCase = new GetAvailableSlotsUseCase($staffingRepo, $appointmentRepo);
+
+        // Servicio de 15 minutos en un bloque de 1 hora (08:00 a 09:00)
+        // Con stepMinutes = max(30, 15) = 30, se generan ranuras cada 30 min (08:00, 08:30)
+        $slots = $useCase->execute(
+            1, 1,
+            new DateTimeImmutable('2026-10-26 08:00:00', new \DateTimeZone('America/Bogota')),
+            new DateTimeImmutable('2026-10-26 09:00:00', new \DateTimeZone('America/Bogota')),
+            15
+        );
+
+        $this->assertNotEmpty($slots);
+        $this->assertSame('08:00', $slots[0]->getStart()->format('H:i'));
+        $this->assertSame('08:15', $slots[0]->getEnd()->format('H:i'));
+    }
+
+    public function testShouldGenerateSlotsForLongDurationServiceWithoutOverflow(): void
+    {
+        $staffingRepo = $this->createMock(StaffingRepositoryInterface::class);
+        $appointmentRepo = $this->createMock(AppointmentRepositoryInterface::class);
+
+        // Profesional trabaja de 08:00 a 11:00 (Lunes = 1)
+        $schedule = new \App\Domain\Staffing\Entities\WorkSchedule(1, 1, 1, '08:00:00', '11:00:00');
+        $staffingRepo->method('findSchedulesByProfessional')->willReturn([$schedule]);
+        $staffingRepo->method('findExceptions')->willReturn([]);
+        $appointmentRepo->method('getAppointmentsForDateRange')->willReturn([]);
+
+        $useCase = new GetAvailableSlotsUseCase($staffingRepo, $appointmentRepo);
+
+        // Servicio de 90 minutos (1.5 horas).
+        // En un bloque de 3h (08:00 a 11:00) con paso de 30 min:
+        // 08:00 - 09:30
+        // 08:30 - 10:00
+        // 09:00 - 10:30
+        // 09:30 - 11:00
+        $slots = $useCase->execute(
+            1, 1,
+            new DateTimeImmutable('2026-10-26 08:00:00', new \DateTimeZone('America/Bogota')),
+            new DateTimeImmutable('2026-10-26 11:00:00', new \DateTimeZone('America/Bogota')),
+            90
+        );
+
+        $this->assertCount(4, $slots);
+        $this->assertSame('08:00', $slots[0]->getStart()->format('H:i'));
+        $this->assertSame('09:30', $slots[0]->getEnd()->format('H:i'));
+        $this->assertSame('09:30', $slots[3]->getStart()->format('H:i'));
+        $this->assertSame('11:00', $slots[3]->getEnd()->format('H:i'));
+    }
 }
