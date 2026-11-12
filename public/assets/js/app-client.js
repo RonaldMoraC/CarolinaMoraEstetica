@@ -1303,7 +1303,7 @@ class CitasView {
             `;
             detailsDiv.appendChild(gridInfo);
 
-            // Notas del cliente si existen (MEDIO-02)
+            // Notas del cliente si existen (MEDIO-02 / F-04)
             if (appt.notes && appt.notes.trim() !== '') {
                 const notesDiv = document.createElement('div');
                 notesDiv.className = 'text-[11px] text-slate-500 dark:text-slate-400 italic bg-amber-50/50 dark:bg-amber-950/10 border border-amber-200/40 dark:border-amber-900/30 rounded-lg p-2 flex items-start gap-1.5 mt-1';
@@ -1311,12 +1311,25 @@ class CitasView {
                 detailsDiv.appendChild(notesDiv);
             }
 
+            // Motivo de cancelación si la cita fue cancelada (F-04)
+            if (appt.cancellation_reason && appt.cancellation_reason.trim() !== '') {
+                const cancelReasonDiv = document.createElement('div');
+                cancelReasonDiv.className = 'text-[11px] text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/20 border border-rose-200/60 dark:border-rose-900/40 rounded-lg p-2.5 flex items-start gap-1.5 mt-1';
+                cancelReasonDiv.innerHTML = `<i class="fas fa-info-circle text-rose-500 mt-0.5 text-xs flex-shrink-0"></i> <span class="break-words"><strong>Motivo de cancelación:</strong> ${escapeHtml(appt.cancellation_reason)}</span>`;
+                detailsDiv.appendChild(cancelReasonDiv);
+            }
+
             card.appendChild(detailsDiv);
 
             // Actions
             if (!isPast) {
                 const actionsDiv = document.createElement('div');
-                actionsDiv.className = 'flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-white/10 flex-wrap';
+                actionsDiv.className = 'flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-white/10 flex-wrap items-center';
+
+                const detailBtn = document.createElement('button');
+                detailBtn.className = 'px-3 py-2 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 text-xs font-semibold rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 transition flex items-center gap-1.5 mr-auto';
+                detailBtn.innerHTML = '<i class="far fa-eye text-xs"></i> Detalle';
+                detailBtn.addEventListener('click', () => this.openAppointmentDetailModal(appt));
 
                 const cancelBtn = document.createElement('button');
                 cancelBtn.className = 'px-4 py-2 border-2 border-red-400 text-red-500 text-sm font-semibold rounded-xl hover:bg-red-500 hover:text-white transition';
@@ -1328,12 +1341,20 @@ class CitasView {
                 rescheduleBtn.innerHTML = '<i class="fas fa-calendar-alt text-xs"></i> Reprogramar';
                 // Pasar datos de la cita para precalcular la duración en el modal
                 rescheduleBtn.addEventListener('click', () => this.rescheduleAppointment(id, appt));
+
+                actionsDiv.appendChild(detailBtn);
                 actionsDiv.appendChild(cancelBtn);
                 actionsDiv.appendChild(rescheduleBtn);
                 card.appendChild(actionsDiv);
             } else if (status === 'completada' || status === 'completed') {
                 const actionsDiv = document.createElement('div');
-                actionsDiv.className = 'flex justify-end items-center gap-2 pt-3 border-t border-slate-200 dark:border-white/10';
+                actionsDiv.className = 'flex justify-between items-center gap-2 pt-3 border-t border-slate-200 dark:border-white/10 flex-wrap';
+
+                const detailBtn = document.createElement('button');
+                detailBtn.className = 'px-3 py-1.5 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 text-xs font-semibold rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 transition flex items-center gap-1.5';
+                detailBtn.innerHTML = '<i class="far fa-eye text-xs"></i> Detalle';
+                detailBtn.addEventListener('click', () => this.openAppointmentDetailModal(appt));
+                actionsDiv.appendChild(detailBtn);
 
                 if (appt.rating_id && appt.rating_score) {
                     const ratedBadge = document.createElement('div');
@@ -1348,6 +1369,18 @@ class CitasView {
                     rateBtn.addEventListener('click', () => this.openRatingModal(id, displayName));
                     actionsDiv.appendChild(rateBtn);
                 }
+                card.appendChild(actionsDiv);
+            } else {
+                // Otras citas pasadas (canceladas, no-show, etc. - F-04)
+                const actionsDiv = document.createElement('div');
+                actionsDiv.className = 'flex justify-start items-center gap-2 pt-3 border-t border-slate-200 dark:border-white/10';
+
+                const detailBtn = document.createElement('button');
+                detailBtn.className = 'px-3 py-1.5 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 text-xs font-semibold rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 transition flex items-center gap-1.5';
+                detailBtn.innerHTML = '<i class="far fa-eye text-xs"></i> Ver Detalle';
+                detailBtn.addEventListener('click', () => this.openAppointmentDetailModal(appt));
+                actionsDiv.appendChild(detailBtn);
+
                 card.appendChild(actionsDiv);
             }
 
@@ -1746,6 +1779,153 @@ class CitasView {
                 });
             }
         }, 80);
+    }
+
+    openAppointmentDetailModal(appt) {
+        const id = appt.id || appt.appointment_id;
+        const status = (appt.status || appt.estado || '').toLowerCase();
+        const durationMins = parseInt(appt.duration_minutes, 10) || 30;
+        const durationFormatted = formatDuration(durationMins);
+        const time = appt.time || '';
+        const endTime = calculateEndTime(time, durationMins);
+        const time12 = formatTime12h(time);
+        const endTime12 = formatTime12h(endTime);
+        const profName = appt.professional_name || 'Especialista Asignado';
+        const profBio = appt.professional_bio || '';
+        const price = (appt.price || appt.precio || 0).toLocaleString('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 });
+
+        const STATUS_CONFIG = {
+            'pending':     { label: 'Pendiente',   cls: 'bg-amber-100 text-amber-700 border-amber-300' },
+            'confirmed':   { label: 'Confirmada',  cls: 'bg-blue-100 text-blue-700 border-blue-300' },
+            'in_progress': { label: 'En progreso', cls: 'bg-cyan-100 text-cyan-700 border-cyan-300' },
+            'completed':   { label: 'Completada',  cls: 'bg-emerald-100 text-emerald-700 border-emerald-300' },
+            'completada':  { label: 'Completada',  cls: 'bg-emerald-100 text-emerald-700 border-emerald-300' },
+            'cancelled':   { label: 'Cancelada',   cls: 'bg-rose-100 text-rose-700 border-rose-300' },
+            'noshow':      { label: 'No asistió',  cls: 'bg-slate-100 text-slate-500 border-slate-300' },
+        };
+        const statusCfg = STATUS_CONFIG[status] || { label: status, cls: 'bg-slate-100 text-slate-500 border-slate-300' };
+
+        // Rating section
+        let ratingSection = '';
+        if ((status === 'completed' || status === 'completada') && appt.rating_score) {
+            const stars = parseInt(appt.rating_score, 10);
+            const starsStr = '⭐'.repeat(Math.min(5, Math.max(1, stars)));
+            ratingSection = `
+                <div class="p-3 bg-amber-50 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-900/40 rounded-xl">
+                    <p class="text-[10px] uppercase tracking-wider font-bold text-slate-400 mb-1">Tu Calificación</p>
+                    <div class="flex items-center gap-2">
+                        <span class="text-base">${starsStr}</span>
+                        <span class="text-xs font-semibold text-amber-600">${escapeHtml(String(appt.rating_score))}/5</span>
+                    </div>
+                    ${appt.rating_comments ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 italic mt-1 break-words">"${escapeHtml(appt.rating_comments)}"</p>` : ''}
+                </div>`;
+        }
+
+        // Cancellation reason section
+        let cancelSection = '';
+        if (appt.cancellation_reason && appt.cancellation_reason.trim() !== '') {
+            cancelSection = `
+                <div class="p-3 bg-rose-50 dark:bg-rose-950/20 border border-rose-200/60 dark:border-rose-900/40 rounded-xl">
+                    <p class="text-[10px] uppercase tracking-wider font-bold text-rose-400 mb-1"><i class="fas fa-info-circle mr-1"></i>Motivo de Cancelación</p>
+                    <p class="text-xs text-rose-700 dark:text-rose-300 break-words">${escapeHtml(appt.cancellation_reason)}</p>
+                </div>`;
+        }
+
+        // Client notes section
+        let notesSection = '';
+        if (appt.notes && appt.notes.trim() !== '') {
+            notesSection = `
+                <div class="p-3 bg-amber-50/50 dark:bg-amber-950/10 border border-amber-200/40 dark:border-amber-900/30 rounded-xl">
+                    <p class="text-[10px] uppercase tracking-wider font-bold text-slate-400 mb-1"><i class="fas fa-sticky-note mr-1 text-amber-500"></i>Notas del Cliente</p>
+                    <p class="text-xs text-slate-600 dark:text-slate-300 italic break-words">${escapeHtml(appt.notes)}</p>
+                </div>`;
+        }
+
+        // Booking date section
+        let createdSection = '';
+        if (appt.created_at) {
+            const createdDate = new Date(appt.created_at).toLocaleDateString('es-CO', { year: 'numeric', month: 'long', day: 'numeric' });
+            createdSection = `
+                <div>
+                    <p class="text-[10px] uppercase tracking-wider font-bold text-slate-400">Fecha de Reserva</p>
+                    <p class="font-semibold text-slate-700 dark:text-slate-200">${escapeHtml(createdDate)}</p>
+                </div>`;
+        }
+
+        const bodyHTML = `
+            <div class="space-y-3 pb-1">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs text-slate-400 font-semibold">Cita <strong class="text-cyan-500">#${escapeHtml(String(id))}</strong></span>
+                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold border ${statusCfg.cls}">${escapeHtml(statusCfg.label)}</span>
+                </div>
+                <div class="bg-slate-50 dark:bg-white/5 border border-slate-100 dark:border-white/5 rounded-2xl p-4 space-y-3 text-xs">
+                    <div class="flex items-start gap-2.5">
+                        <div class="w-7 h-7 rounded-lg bg-cyan-100 dark:bg-cyan-900/30 flex items-center justify-center text-cyan-600 flex-shrink-0 mt-0.5"><i class="fas fa-spa text-xs"></i></div>
+                        <div class="flex-1 min-w-0">
+                            <p class="text-[10px] uppercase tracking-wider font-bold text-slate-400">Tratamiento</p>
+                            <p class="font-bold text-slate-800 dark:text-white truncate">${escapeHtml(appt.service_name || 'Servicio')}</p>
+                            ${appt.category ? `<p class="text-[11px] text-slate-400">${escapeHtml(appt.category)}</p>` : ''}
+                            <p class="text-[11px] text-slate-400 mt-0.5"><i class="fas fa-clock mr-1"></i>${escapeHtml(durationFormatted)}</p>
+                        </div>
+                    </div>
+                    <div class="flex items-start gap-2.5">
+                        <div class="w-7 h-7 rounded-lg bg-cyan-100 dark:bg-cyan-900/30 flex items-center justify-center text-cyan-600 flex-shrink-0 mt-0.5"><i class="fas fa-user-md text-xs"></i></div>
+                        <div class="flex-1 min-w-0">
+                            <p class="text-[10px] uppercase tracking-wider font-bold text-slate-400">Especialista</p>
+                            <p class="font-semibold text-slate-700 dark:text-slate-200 truncate">${escapeHtml(profName)}</p>
+                            ${profBio ? `<p class="text-[11px] text-slate-400 truncate">${escapeHtml(profBio)}</p>` : ''}
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 dark:border-white/5">
+                        <div>
+                            <p class="text-[10px] uppercase tracking-wider font-bold text-slate-400">Fecha</p>
+                            <p class="font-semibold text-slate-700 dark:text-slate-200">${escapeHtml(appt.fecha_formateada || appt.date || '')}</p>
+                        </div>
+                        <div>
+                            <p class="text-[10px] uppercase tracking-wider font-bold text-slate-400">Horario</p>
+                            <p class="font-semibold text-slate-700 dark:text-slate-200">${escapeHtml(time12)} – ${escapeHtml(endTime12)}</p>
+                            <p class="text-[11px] text-slate-400">${escapeHtml(time)} – ${escapeHtml(endTime)}</p>
+                        </div>
+                        ${appt.branch_name ? `
+                        <div>
+                            <p class="text-[10px] uppercase tracking-wider font-bold text-slate-400">Sede</p>
+                            <p class="font-semibold text-slate-700 dark:text-slate-200 truncate">${escapeHtml(appt.branch_name)}</p>
+                        </div>` : ''}
+                        <div>
+                            <p class="text-[10px] uppercase tracking-wider font-bold text-slate-400">Inversión</p>
+                            <p class="font-bold text-slate-800 dark:text-white">${escapeHtml(price)}</p>
+                        </div>
+                        ${createdSection}
+                    </div>
+                </div>
+                ${notesSection}
+                ${cancelSection}
+                ${ratingSection}
+            </div>`;
+
+        const buttons = [
+            { label: 'Cerrar', class: 'px-4 py-2 border-2 border-slate-300 dark:border-white/20 text-slate-600 dark:text-slate-300 text-sm font-semibold rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 transition' }
+        ];
+
+        if (status === 'pending' || status === 'confirmed') {
+            buttons.push({
+                label: '<i class="fas fa-calendar-alt mr-1.5"></i>Reprogramar',
+                class: 'px-4 py-2 bg-cyan-500 text-white font-semibold text-sm rounded-xl hover:bg-cyan-600 transition',
+                onClick: () => { this.modal.close(); this.rescheduleAppointment(id, appt); },
+                close: false
+            });
+        }
+
+        if ((status === 'completed' || status === 'completada') && !appt.rating_score) {
+            buttons.push({
+                label: '⭐ Calificar',
+                class: 'px-4 py-2 bg-amber-500 text-white font-semibold text-sm rounded-xl hover:bg-amber-600 transition',
+                onClick: () => { this.modal.close(); this.openRatingModal(id, appt.service_name || 'el servicio'); },
+                close: false
+            });
+        }
+
+        this.modal.open({ title: 'Ficha de Cita', body: bodyHTML, buttons });
     }
 }
 

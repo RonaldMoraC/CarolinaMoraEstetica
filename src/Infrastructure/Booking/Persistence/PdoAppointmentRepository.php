@@ -477,6 +477,8 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
             'rating_id'          => isset($row['rating_id']) && $row['rating_id'] !== null ? (int)$row['rating_id'] : null,
             'rating_score'       => isset($row['rating_score']) && $row['rating_score'] !== null ? (int)$row['rating_score'] : null,
             'rating_comments'    => $row['rating_comments'] ?? null,
+            'cancellation_reason' => isset($row['cancellation_reason']) && trim((string)$row['cancellation_reason']) !== '' ? trim((string)$row['cancellation_reason']) : null,
+            'created_at'         => isset($row['created_at']) ? (string)$row['created_at'] : null,
         ];
     }
 
