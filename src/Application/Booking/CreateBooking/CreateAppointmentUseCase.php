@@ -258,6 +258,8 @@ class CreateAppointmentUseCase
                 'client_phone'            => $clientPhone,
                 'scheduled_date'          => $scheduledTs->format('Y-m-d'),
                 'scheduled_time'          => $scheduledTs->format('H:i'),
+                'estimated_end_time'      => $estimatedEndTs->format('H:i'),
+                'duration_minutes'        => (int) ($service['duration_minutes'] ?? 30),
                 'fecha_formateada'        => $scheduledTs->format('d \d\e F \d\e Y'),
                 'branch_name'             => $branchName,
                 'status'                  => 'PENDING',

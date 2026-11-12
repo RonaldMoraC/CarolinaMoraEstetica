@@ -11,13 +11,94 @@
 'use strict';
 
 /* ============================================================
-   0. HTML SANITIZATION (XSS Prevention)
+   0. HELPERS & FORMATTERS (Sanitization, Duration & Time)
    ============================================================ */
 function escapeHtml(str) {
     if (typeof str !== 'string') return '';
     const div = document.createElement('div');
     div.textContent = str;
     return div.innerHTML;
+}
+
+/**
+ * Formatea una duración en minutos a formato amigable en español (MEDIO-07).
+ * Ejemplos:
+ *  30  -> "30 min"
+ *  60  -> "1 hora" (o "1 h" si shortForm)
+ *  90  -> "1 h 30 min"
+ *  120 -> "2 horas" (o "2 h" si shortForm)
+ *  180 -> "3 horas" (o "3 h" si shortForm)
+ *
+ * @param {number|string} minutes
+ * @param {boolean} shortForm
+ * @returns {string}
+ */
+function formatDuration(minutes, shortForm = false) {
+    const mins = parseInt(minutes, 10);
+    if (isNaN(mins) || mins <= 0) return '30 min';
+
+    if (mins < 60) {
+        return `${mins} min`;
+    }
+
+    const hours = Math.floor(mins / 60);
+    const remainingMins = mins % 60;
+
+    if (remainingMins === 0) {
+        if (shortForm) {
+            return `${hours} h`;
+        }
+        return hours === 1 ? '1 hora' : `${hours} horas`;
+    }
+
+    return `${hours} h ${remainingMins} min`;
+}
+
+/**
+ * Calcula la hora estimada de finalización sumando una duración en minutos (MEDIO-07).
+ *
+ * @param {string} startTimeStr Formato "HH:MM" (ej. "10:30")
+ * @param {number|string} durationMinutes Duración en minutos (ej. 90)
+ * @returns {string} Formato "HH:MM" (ej. "12:00")
+ */
+function calculateEndTime(startTimeStr, durationMinutes) {
+    if (!startTimeStr || typeof startTimeStr !== 'string') return '';
+    const parts = startTimeStr.split(':');
+    if (parts.length < 2) return startTimeStr;
+
+    const startH = parseInt(parts[0], 10);
+    const startM = parseInt(parts[1], 10);
+    if (isNaN(startH) || isNaN(startM)) return startTimeStr;
+
+    const duration = parseInt(durationMinutes, 10) || 30;
+    const totalMinutes = (startH * 60) + startM + duration;
+
+    const endH = Math.floor(totalMinutes / 60) % 24;
+    const endM = totalMinutes % 60;
+
+    return `${String(endH).padStart(2, '0')}:${String(endM).padStart(2, '0')}`;
+}
+
+/**
+ * Convierte un string de hora militar "HH:MM" a formato legible con AM/PM (12 horas).
+ *
+ * @param {string} timeStr "HH:MM"
+ * @returns {string} "10:30 AM"
+ */
+function formatTime12h(timeStr) {
+    if (!timeStr || typeof timeStr !== 'string') return '';
+    const parts = timeStr.split(':');
+    if (parts.length < 2) return timeStr;
+
+    let h = parseInt(parts[0], 10);
+    const m = String(parseInt(parts[1], 10)).padStart(2, '0');
+    if (isNaN(h)) return timeStr;
+
+    const period = h >= 12 ? 'PM' : 'AM';
+    h = h % 12;
+    if (h === 0) h = 12;
+
+    return `${h}:${m} ${period}`;
 }
 
 /* ============================================================
@@ -428,15 +509,32 @@ class CatalogView {
             iconDiv.className = 'w-14 h-14 rounded-xl bg-slate-50 dark:bg-white/5 flex items-center justify-center text-2xl';
             iconDiv.textContent = icon;
 
+            const durationMinutes = parseInt(service.duration_minutes || service.estimated_duration_minutes || service.duration || 30, 10);
+
             const infoDiv = document.createElement('div');
+            infoDiv.className = 'flex-1 min-w-0';
+
             const h3 = document.createElement('h3');
-            h3.className = 'font-bold text-slate-900 dark:text-white text-sm';
+            h3.className = 'font-bold text-slate-900 dark:text-white text-sm truncate';
             h3.textContent = name;
-            const priceP = document.createElement('p');
-            priceP.className = 'text-xs text-slate-400 dark:text-slate-500 font-semibold';
-            priceP.textContent = '$' + price;
+
+            const metaDiv = document.createElement('div');
+            metaDiv.className = 'flex items-center gap-2 mt-1 flex-wrap';
+
+            const priceSpan = document.createElement('span');
+            priceSpan.className = 'text-xs text-brand-gold font-bold';
+            priceSpan.textContent = '$' + price;
+
+            const durationBadge = document.createElement('span');
+            durationBadge.className = 'inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-white/10 px-2 py-0.5 rounded-md';
+            durationBadge.title = 'Duración estimada del servicio';
+            durationBadge.innerHTML = `<i class="far fa-clock text-brand-cyan text-[10px]"></i> ${escapeHtml(formatDuration(durationMinutes, true))}`;
+
+            metaDiv.appendChild(priceSpan);
+            metaDiv.appendChild(durationBadge);
+
             infoDiv.appendChild(h3);
-            infoDiv.appendChild(priceP);
+            infoDiv.appendChild(metaDiv);
 
             leftDiv.appendChild(iconDiv);
             leftDiv.appendChild(infoDiv);
@@ -563,13 +661,17 @@ class CatalogView {
             <div>
                 <div class="flex items-center justify-between mb-2">
                     <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Horarios Disponibles</label>
-                    <span id="bookingDurationBadge" class="text-[11px] text-slate-400 font-normal">Turnos de ${duration} min</span>
+                    <span id="bookingDurationBadge" class="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-cyan bg-brand-cyanLight/40 dark:bg-brand-cyan/20 px-2.5 py-0.5 rounded-full">
+                        <i class="far fa-clock text-[10px]"></i> Duración: ${escapeHtml(formatDuration(duration))}
+                    </span>
                 </div>
                 <div class="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-48 overflow-y-auto p-1" id="bookingTimeSlots">
                     <div class="col-span-3 sm:col-span-4 text-center py-4 text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-white/5 rounded-xl border border-slate-200 dark:border-white/10">
                         <i class="fas fa-hand-pointer mr-1.5 text-brand-cyan"></i> Selecciona un profesional para consultar horarios disponibles
                     </div>
                 </div>
+                <!-- Resumen interactivo de confirmación de horario y duración (MEDIO-07) -->
+                <div id="bookingSelectedTimeSummary" class="hidden mt-3 p-3 bg-brand-cyanLight/25 dark:bg-brand-cyan/15 border border-brand-cyan/30 rounded-xl text-xs"></div>
             </div>
         ` : `
             <div>
@@ -591,7 +693,13 @@ class CatalogView {
                     <span class="text-2xl">${this.SERVICE_ICONS[(service?.category || '').toLowerCase()] || '✨'}</span>
                     <div class="flex-1 min-w-0">
                         <strong class="text-slate-900 dark:text-white block truncate">${escapeHtml(name)}</strong>
-                        <p class="text-xs text-slate-500 dark:text-slate-400">$${escapeHtml(price)} • <i class="far fa-clock ml-1"></i> ${duration} min</p>
+                        <div class="flex items-center gap-2 mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                            <span class="font-bold text-slate-700 dark:text-slate-200">$${escapeHtml(price)}</span>
+                            <span>•</span>
+                            <span class="inline-flex items-center gap-1 text-brand-cyan font-semibold">
+                                <i class="far fa-clock"></i> ${escapeHtml(formatDuration(duration))}
+                            </span>
+                        </div>
                     </div>
                 </div>
                 ${professionalsHTML}
@@ -689,6 +797,11 @@ class CatalogView {
             btn.className = 'px-4 py-2 bg-slate-300 dark:bg-white/10 text-slate-500 dark:text-slate-400 font-semibold text-sm rounded-xl cursor-not-allowed opacity-50 transition shadow-none';
             btn.innerHTML = '<i class="fas fa-clock mr-1.5"></i>Selecciona un Horario';
             btn.setAttribute('aria-disabled', 'true');
+            const summaryBox = document.getElementById('bookingSelectedTimeSummary');
+            if (summaryBox) {
+                summaryBox.classList.add('hidden');
+                summaryBox.innerHTML = '';
+            }
             return;
         }
 
@@ -848,6 +961,37 @@ class CatalogView {
             btn.classList.toggle('border-brand-cyan', isActive);
             btn.classList.toggle('bg-brand-cyanLight', !isActive);
         });
+
+        // MEDIO-07: Resumen reactivo de duración y confirmación de franja horaria de inicio y fin
+        const summaryBox = document.getElementById('bookingSelectedTimeSummary');
+        if (summaryBox) {
+            const duration = this.currentServiceDuration || 30;
+            const endTime = calculateEndTime(time, duration);
+            const time12 = formatTime12h(time);
+            const endTime12 = formatTime12h(endTime);
+            const durationText = formatDuration(duration);
+
+            summaryBox.classList.remove('hidden');
+            summaryBox.innerHTML = `
+                <div class="flex items-start gap-2.5">
+                    <div class="w-7 h-7 rounded-lg bg-brand-cyan text-white flex items-center justify-center text-xs flex-shrink-0 mt-0.5 shadow-sm">
+                        <i class="far fa-clock"></i>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 dark:text-slate-400">
+                            Horario y Duración Confirmados
+                        </p>
+                        <p class="font-bold text-slate-800 dark:text-white text-xs mt-0.5">
+                            ${escapeHtml(time12)} a ${escapeHtml(endTime12)} <span class="font-normal text-slate-500 dark:text-slate-400">(${escapeHtml(time)} - ${escapeHtml(endTime)})</span>
+                        </p>
+                        <p class="text-[11px] text-brand-cyan font-semibold mt-0.5">
+                            ⏱️ Duración estimada del servicio: ${escapeHtml(durationText)}
+                        </p>
+                    </div>
+                </div>
+            `;
+        }
+
         this.updateBookingButtonState();
     }
 
@@ -900,6 +1044,10 @@ class CatalogView {
             const bName = apptData.branch_name || 'Carolina Mora Estética y SPA';
             const dateStr = apptData.fecha_formateada || scheduledDate;
             const timeStr = apptData.scheduled_time || scheduledTime;
+            const durationMins = apptData.duration_minutes || this.currentServiceDuration || 30;
+            const durationFormatted = formatDuration(durationMins);
+            const endTimeStr = apptData.estimated_end_time || calculateEndTime(timeStr, durationMins);
+            const timeRangeFormatted = `${timeStr} a ${endTimeStr} (${formatTime12h(timeStr)} - ${formatTime12h(endTimeStr)})`;
             const waUrl = apptData.whatsapp_direct_url || null;
             const notificationQueued = apptData.notification_enqueued;
 
@@ -913,7 +1061,7 @@ class CatalogView {
             sessionStorage.removeItem('servicio_seleccionado_nombre');
             sessionStorage.removeItem('servicio_seleccionado_precio');
 
-            // Feedback en Tiempo Real (MEDIO-03): Modal de Confirmación y Resumen de Cita
+            // Feedback en Tiempo Real (MEDIO-03 y MEDIO-07): Modal de Confirmación y Resumen de Cita
             const successModalBody = `
                 <div class="text-center space-y-4 py-2">
                     <div class="w-16 h-16 rounded-full bg-emerald-100 dark:bg-emerald-950/40 text-emerald-500 mx-auto flex items-center justify-center text-3xl shadow-inner">
@@ -936,8 +1084,16 @@ class CatalogView {
                             <span class="font-semibold text-slate-700 dark:text-slate-200">${escapeHtml(pName)}</span>
                         </div>
                         <div class="flex items-center justify-between">
-                            <span class="text-slate-400 font-semibold uppercase tracking-wider text-[10px]">Fecha y Hora</span>
-                            <span class="font-semibold text-slate-700 dark:text-slate-200">${escapeHtml(dateStr)} - ${escapeHtml(timeStr)}</span>
+                            <span class="text-slate-400 font-semibold uppercase tracking-wider text-[10px]">Fecha</span>
+                            <span class="font-semibold text-slate-700 dark:text-slate-200">${escapeHtml(dateStr)}</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="text-slate-400 font-semibold uppercase tracking-wider text-[10px]">Horario Asignado</span>
+                            <span class="font-semibold text-slate-700 dark:text-slate-200">${escapeHtml(timeRangeFormatted)}</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="text-slate-400 font-semibold uppercase tracking-wider text-[10px]">Duración Estimada</span>
+                            <span class="font-semibold text-brand-cyan">${escapeHtml(durationFormatted)}</span>
                         </div>
                         <div class="flex items-center justify-between pt-2 border-t border-slate-200/50 dark:border-white/5">
                             <span class="text-slate-400 font-semibold uppercase tracking-wider text-[10px]">Sede</span>
@@ -1105,15 +1261,19 @@ class CitasView {
             const gridInfo = document.createElement('div');
             gridInfo.className = 'grid grid-cols-2 gap-2 text-xs font-medium text-slate-500 dark:text-slate-400 pt-1';
             
-            const durationTxt = appt.duration_minutes ? ` (${appt.duration_minutes} min)` : '';
+            const durationMins = parseInt(appt.duration_minutes, 10) || 30;
+            const durationFormatted = formatDuration(durationMins);
+            const endTime = calculateEndTime(time, durationMins);
+            const timeDisplay = (time && endTime) ? `${time} - ${endTime}` : time;
+
             gridInfo.innerHTML = `
                 <div class="flex items-center gap-1.5">
                     <i class="far fa-calendar-alt text-brand-cyan text-xs"></i>
                     <span class="truncate">${escapeHtml(date)}</span>
                 </div>
-                <div class="flex items-center gap-1.5">
+                <div class="flex items-center gap-1.5" title="Horario de atención y duración estimada">
                     <i class="far fa-clock text-brand-cyan text-xs"></i>
-                    <span>${escapeHtml(time)}${escapeHtml(durationTxt)}</span>
+                    <span>${escapeHtml(timeDisplay)} <span class="text-[10px] text-slate-400 font-normal">(${escapeHtml(durationFormatted)})</span></span>
                 </div>
                 ${appt.branch_name ? `
                 <div class="col-span-2 flex items-center gap-1.5 text-slate-400">
