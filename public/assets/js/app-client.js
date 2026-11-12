@@ -761,15 +761,30 @@ class CatalogView {
     }
 
     selectProfessional(profId, profName) {
+        // F-01: Al cambiar de profesional, limpiar la hora seleccionada previamente
+        // para evitar que el botón Confirmar quede activo con un slot de otro profesional
         this.selectedProfessionalId = profId;
+        this.selectedBookingTime = null;
+
+        // Limpiar visualmente el resumen de horario previo
+        const summaryBox = document.getElementById('bookingSelectedTimeSummary');
+        if (summaryBox) {
+            summaryBox.classList.add('hidden');
+            summaryBox.innerHTML = '';
+        }
+
         document.querySelectorAll('.professional-btn').forEach(btn => {
             const isActive = parseInt(btn.getAttribute('data-prof-id'), 10) === profId;
             btn.classList.toggle('bg-brand-cyan', isActive);
             btn.classList.toggle('text-white', isActive);
             btn.classList.toggle('border-brand-cyan', isActive);
-            btn.classList.toggle('bg-brand-cyanLight', !isActive);
+            btn.classList.toggle('bg-brand-cyanLight', false);
+            if (!isActive) {
+                btn.classList.remove('bg-brand-cyan', 'text-white', 'border-brand-cyan');
+            }
         });
 
+        // Actualizar estado del botón antes de cargar slots (quedará "Selecciona un Horario")
         this.updateBookingButtonState();
 
         const dateInput = document.getElementById('bookingDate');

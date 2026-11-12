@@ -135,8 +135,11 @@ final class GetAvailableSlotsUseCase
         $current = $range->getStart();
         $end = $range->getEnd();
 
-        // Incremento de 30 minutos entre opciones de ranura
-        $stepMinutes = 30;
+        // F-01: El paso entre ranuras es siempre 30 min (granularidad estándar de agenda
+        // para una estética). Para servicios más cortos que 30 min se usa la duración
+        // misma como paso, evitando solapamiento y generando ranuras contiguas.
+        // Esto respeta la Skill-7 (DateTimeImmutable + America/Bogota implícito en TimeRange).
+        $stepMinutes = max(30, $duration >= 30 ? 30 : $duration);
 
         while ($current->add(new DateInterval("PT{$duration}M")) <= $end) {
             $slotEnd = $current->add(new DateInterval("PT{$duration}M"));
