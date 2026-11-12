@@ -48,13 +48,15 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
                        s.duration_minutes, sc.name AS category_name,
                        pp.public_biography,
                        TRIM(CONCAT_WS(' ', u_prof.first_name, u_prof.last_name)) AS professional_name,
-                       b.branch_name
+                       b.branch_name,
+                       sr.rating_id, sr.score AS rating_score, sr.comments AS rating_comments
                 FROM appointment a
                 LEFT JOIN service s ON s.service_id = a.service_id
                 LEFT JOIN service_category sc ON sc.category_id = s.category_id
                 LEFT JOIN professional_profile pp ON pp.professional_profile_id = a.professional_profile_id
                 LEFT JOIN user u_prof ON (u_prof.user_id = pp.professional_profile_id OR u_prof.user_id = a.professional_profile_id)
                 LEFT JOIN branch b ON b.branch_id = a.branch_id
+                LEFT JOIN service_rating sr ON sr.appointment_id = a.appointment_id
                 WHERE a.client_profile_id = :clientId
                 ORDER BY a.scheduled_timestamp DESC";
 
@@ -472,6 +474,9 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
             'professional_profile_id' => (int)($row['professional_profile_id'] ?? 0),
             'duration_minutes'   => (int)($row['duration_minutes'] ?? 30),
             'professional_bio'   => $row['public_biography'] ?? '',
+            'rating_id'          => isset($row['rating_id']) && $row['rating_id'] !== null ? (int)$row['rating_id'] : null,
+            'rating_score'       => isset($row['rating_score']) && $row['rating_score'] !== null ? (int)$row['rating_score'] : null,
+            'rating_comments'    => $row['rating_comments'] ?? null,
         ];
     }
 

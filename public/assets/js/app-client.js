@@ -1333,13 +1333,21 @@ class CitasView {
                 card.appendChild(actionsDiv);
             } else if (status === 'completada' || status === 'completed') {
                 const actionsDiv = document.createElement('div');
-                actionsDiv.className = 'flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-white/10';
+                actionsDiv.className = 'flex justify-end items-center gap-2 pt-3 border-t border-slate-200 dark:border-white/10';
 
-                const rateBtn = document.createElement('button');
-                rateBtn.className = 'px-4 py-2 bg-brand-gold/15 hover:bg-brand-gold text-brand-gold hover:text-white text-xs font-semibold rounded-xl transition flex items-center gap-1.5';
-                rateBtn.innerHTML = '⭐ Calificar Servicio';
-                rateBtn.addEventListener('click', () => this.openRatingModal(id, displayName));
-                actionsDiv.appendChild(rateBtn);
+                if (appt.rating_id && appt.rating_score) {
+                    const ratedBadge = document.createElement('div');
+                    ratedBadge.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 dark:bg-amber-900/20 text-brand-gold border border-brand-gold/30 rounded-xl text-xs font-semibold';
+                    const starsStr = '⭐'.repeat(Math.min(5, Math.max(1, parseInt(appt.rating_score, 10))));
+                    ratedBadge.innerHTML = `<span>${starsStr}</span> <span class="text-[11px] text-slate-600 dark:text-slate-300">(${escapeHtml(String(appt.rating_score))}/5 Calificado)</span>`;
+                    actionsDiv.appendChild(ratedBadge);
+                } else {
+                    const rateBtn = document.createElement('button');
+                    rateBtn.className = 'px-4 py-2 bg-brand-gold/15 hover:bg-brand-gold text-brand-gold hover:text-white text-xs font-semibold rounded-xl transition flex items-center gap-1.5 shadow-sm';
+                    rateBtn.innerHTML = '⭐ Calificar Servicio';
+                    rateBtn.addEventListener('click', () => this.openRatingModal(id, displayName));
+                    actionsDiv.appendChild(rateBtn);
+                }
                 card.appendChild(actionsDiv);
             }
 
@@ -1365,36 +1373,60 @@ class CitasView {
 
     openRatingModal(appointmentId, serviceName) {
         let selectedScore = 5;
+        const scoreLabels = {
+            1: '⭐ 1/5 — Muy deficiente',
+            2: '⭐⭐ 2/5 — Regular',
+            3: '⭐⭐⭐ 3/5 — Bueno',
+            4: '⭐⭐⭐⭐ 4/5 — Muy bueno',
+            5: '⭐⭐⭐⭐⭐ 5/5 — ¡Excelente experiencia!'
+        };
+
         const bodyHTML = `
             <div class="space-y-4">
-                <p class="text-sm text-slate-600 dark:text-slate-300">
-                    ¿Cómo fue tu experiencia con <strong>${escapeHtml(serviceName)}</strong>?
-                </p>
-                <div class="flex items-center justify-center gap-2 py-2" id="starRatingContainer">
-                    ${[1, 2, 3, 4, 5].map(star => `
-                        <button type="button" class="star-btn text-2xl transition transform hover:scale-125" data-star="${star}">
-                            ⭐
-                        </button>
-                    `).join('')}
+                <div class="text-center pb-1">
+                    <p class="text-xs uppercase tracking-wider text-slate-400 font-semibold mb-1">Tu opinión nos ayuda a mejorar</p>
+                    <p class="text-sm text-slate-700 dark:text-slate-200">
+                        ¿Cómo fue tu experiencia con <strong>${escapeHtml(serviceName)}</strong>?
+                    </p>
+                </div>
+                <div class="flex flex-col items-center justify-center gap-1.5 py-2">
+                    <div class="flex items-center justify-center gap-2" id="starRatingContainer">
+                        ${[1, 2, 3, 4, 5].map(star => `
+                            <button type="button" class="star-btn text-3xl transition-transform duration-150 transform hover:scale-125 focus:outline-none p-1 cursor-pointer" data-star="${star}" aria-label="${star} estrellas">
+                                ⭐
+                            </button>
+                        `).join('')}
+                    </div>
+                    <span id="starRatingFeedback" class="text-xs font-semibold text-brand-gold mt-1">
+                        ⭐⭐⭐⭐⭐ 5/5 — ¡Excelente experiencia!
+                    </span>
                 </div>
                 <div>
                     <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">Comentario (opcional)</label>
-                    <textarea id="ratingComments" rows="3" placeholder="Cuéntanos qué te pareció el resultado..."
-                        class="app-input w-full px-4 py-3 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-slate-700 dark:text-slate-300 resize-none"></textarea>
+                    <textarea id="ratingComments" rows="3" placeholder="Cuéntanos detalles de tu tratamiento, atención o sugerencias..."
+                        class="app-input w-full px-4 py-3 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-slate-700 dark:text-slate-300 resize-none text-xs"></textarea>
                 </div>
             </div>
         `;
 
         this.modal.open({
-            title: 'Calificar Cita #' + appointmentId,
+            title: 'Calificar Servicio #' + appointmentId,
             body: bodyHTML,
             buttons: [
-                { label: 'Cancelar', class: 'px-4 py-2 border-2 border-slate-300 text-slate-600 text-sm font-semibold rounded-xl hover:bg-slate-100 transition' },
+                { label: 'Cancelar', class: 'px-4 py-2 border-2 border-slate-300 dark:border-white/20 text-slate-600 dark:text-slate-300 text-sm font-semibold rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 transition' },
                 {
-                    label: 'Enviar Calificación',
-                    class: 'px-4 py-2 bg-brand-gold text-white font-semibold text-sm rounded-xl hover:brightness-110 transition',
+                    id: 'btnSubmitRating',
+                    label: '⭐ Enviar Calificación',
+                    class: 'px-4 py-2 bg-brand-gold text-white font-semibold text-sm rounded-xl hover:brightness-110 transition shadow-sm',
                     onClick: async () => {
+                        const submitBtn = document.getElementById('btnSubmitRating');
                         const comments = document.getElementById('ratingComments') ? document.getElementById('ratingComments').value.trim() : null;
+                        
+                        if (submitBtn) {
+                            submitBtn.disabled = true;
+                            submitBtn.textContent = 'Enviando...';
+                        }
+
                         this.modal.close();
                         try {
                             await this.api.post('/crm/ratings', {
@@ -1403,6 +1435,9 @@ class CitasView {
                                 comments: comments
                             });
                             this.alerts.success('¡Muchas gracias por calificar nuestro servicio!');
+                            // Recargar citas para reflejar inmediatamente la reseña registrada
+                            this.citasLoaded = false;
+                            await this.loadAppointments();
                         } catch (err) {
                             this.alerts.error(err.message || 'Error al registrar calificación.');
                         }
@@ -1414,16 +1449,31 @@ class CitasView {
 
         setTimeout(() => {
             const stars = document.querySelectorAll('.star-btn');
+            const feedback = document.getElementById('starRatingFeedback');
             const updateStars = (val) => {
                 selectedScore = val;
                 stars.forEach((s, idx) => {
-                    s.style.opacity = (idx < val) ? '1' : '0.3';
+                    s.style.opacity = (idx < val) ? '1' : '0.25';
+                    s.style.filter = (idx < val) ? 'none' : 'grayscale(100%)';
                 });
+                if (feedback) {
+                    feedback.textContent = scoreLabels[val] || `${val}/5`;
+                }
             };
             stars.forEach((s) => {
                 s.addEventListener('click', () => {
                     const val = parseInt(s.getAttribute('data-star'), 10);
                     updateStars(val);
+                });
+                s.addEventListener('mouseenter', () => {
+                    const val = parseInt(s.getAttribute('data-star'), 10);
+                    stars.forEach((st, idx) => {
+                        st.style.opacity = (idx < val) ? '1' : '0.25';
+                        st.style.filter = (idx < val) ? 'none' : 'grayscale(100%)';
+                    });
+                });
+                s.addEventListener('mouseleave', () => {
+                    updateStars(selectedScore);
                 });
             });
             updateStars(5);
