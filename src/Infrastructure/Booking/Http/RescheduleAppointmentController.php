@@ -68,9 +68,12 @@ final class RescheduleAppointmentController
         $userId   = (int) $authUser['user_id'];
         $userRole = (string) ($authUser['role'] ?? $authUser['user_role'] ?? 'CLIENT');
 
-        // Leer payload JSON
-        $raw = file_get_contents('php://input');
-        $body = json_decode($raw, true) ?? [];
+        // Leer payload JSON (permite inyección en $params['body'] para testing o middlewares)
+        $body = $params['body'] ?? null;
+        if (!is_array($body)) {
+            $raw = file_get_contents('php://input');
+            $body = json_decode($raw ?: '', true) ?? [];
+        }
 
         // Soporta { scheduled_date, scheduled_time } o { new_scheduled_timestamp }
         $scheduledDate = trim((string) ($body['scheduled_date'] ?? ''));

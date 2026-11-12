@@ -1641,7 +1641,12 @@ class CitasView {
                             this.citasLoaded = false;
                             await this.load();
                         } catch (error) {
-                            this.alerts.error(escapeHtml(error.message));
+                            if (error.status === 409 || (error.message && error.message.toLowerCase().includes('conflicto'))) {
+                                this.alerts.warning('El horario seleccionado ya fue tomado por otro cliente. Por favor elige otro turno.');
+                                this.rescheduleAppointment(id, apptData);
+                            } else {
+                                this.alerts.error(escapeHtml(error.message));
+                            }
                         }
                     },
                     close: false
@@ -1758,17 +1763,19 @@ class CitasView {
             reschedSelectedTime = slot;
             document.querySelectorAll('.resched-slot-btn').forEach(btn => {
                 const isActive = btn.getAttribute('data-slot') === slot;
-                btn.classList.toggle('bg-brand-cyan', isActive);
-                btn.classList.toggle('text-white', isActive);
-                btn.classList.toggle('border-brand-cyan', isActive);
-                btn.classList.toggle('bg-brand-cyanLight', !isActive);
-                btn.classList.toggle('text-brand-cyan', !isActive && false); // reset
+                if (isActive) {
+                    btn.classList.add('bg-brand-cyan', 'text-white', 'border-brand-cyan', 'shadow-sm');
+                    btn.classList.remove('text-slate-700', 'dark:text-slate-300', 'border-slate-200', 'dark:border-white/10');
+                } else {
+                    btn.classList.remove('bg-brand-cyan', 'text-white', 'border-brand-cyan', 'shadow-sm');
+                    btn.classList.add('text-slate-700', 'dark:text-slate-300', 'border-slate-200', 'dark:border-white/10');
+                }
             });
         };
 
-        // Cargar slots al abrir el modal (fecha inicial = hoy)
+        // Cargar slots al abrir el modal sincronizado con defaultReschedDate
         setTimeout(() => {
-            loadReschedSlots(minDate);
+            loadReschedSlots(defaultReschedDate);
 
             // Listener reactivo para cambio de fecha
             const dateInput = document.getElementById('reschedDate');
