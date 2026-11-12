@@ -67,10 +67,13 @@ final class CancelAppointmentController
         $userId = (int) $authUser['user_id'];
         $userRole = (string) ($authUser['role'] ?? $authUser['user_role'] ?? 'CLIENT');
 
-        // Leer motivo desde body JSON (estándar REST) o query parameter de respaldo
-        $raw = file_get_contents('php://input');
-        $body = json_decode($raw, true) ?? [];
-        $reason = trim((string) ($body['reason'] ?? $_GET['reason'] ?? ''));
+        // Leer motivo desde body JSON (estándar REST), inyección de params o query parameter
+        $body = $params['body'] ?? null;
+        if (!is_array($body)) {
+            $raw = file_get_contents('php://input');
+            $body = json_decode($raw ?: '', true) ?? [];
+        }
+        $reason = trim((string) ($params['reason'] ?? $body['reason'] ?? $_GET['reason'] ?? ''));
 
         try {
             $dto = new CancelAppointmentDTO($appointmentId, $userId, $userRole, $reason !== '' ? $reason : null);

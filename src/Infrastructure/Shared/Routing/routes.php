@@ -144,7 +144,9 @@ $router->group('/api/v1/app', function(Router $r) {
 $router->group('/api/v1/booking', function(Router $r) {
     $r->get('/appointments', [GetAppointmentsController::class, 'handle']);
     $r->post('/appointments', [CreateAppointmentController::class, 'handle']);
-    $r->delete('/appointments/{id}', [CancelAppointmentController::class, 'handle'], [DeletePermissionMiddleware::class]);
+    // Cancelación de cita por cliente o staff (la lógica de ownership y 24h reside en CancelAppointmentUseCase)
+    $r->delete('/appointments/{id}', [CancelAppointmentController::class, 'handle']);
+    $r->patch('/appointments/{id}/cancel', [CancelAppointmentController::class, 'handle']);
     // Reprogramación autónoma de cita (cliente o staff)
     $r->patch('/appointments/{id}/reschedule', [RescheduleAppointmentController::class, 'handle']);
     $r->put('/appointments/{id}/reschedule', [RescheduleAppointmentController::class, 'handle']);

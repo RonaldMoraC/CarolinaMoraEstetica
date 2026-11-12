@@ -131,7 +131,7 @@ class ApiClient {
     async request(method, endpoint, body = null, isRetry = false) {
         const url = endpoint.startsWith('http') ? endpoint : this.baseUrl + endpoint;
         const config = { method: method.toUpperCase(), headers: this.buildHeaders() };
-        if (body !== null && ['POST', 'PUT', 'PATCH'].includes(method.toUpperCase())) {
+        if (body !== null && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method.toUpperCase())) {
             config.body = JSON.stringify(body);
         }
 
@@ -200,7 +200,7 @@ class ApiClient {
     async post(endpoint, body) { return this.request('POST', endpoint, body); }
     async put(endpoint, body) { return this.request('PUT', endpoint, body); }
     async patch(endpoint, body) { return this.request('PATCH', endpoint, body); }
-    async delete(endpoint) { return this.request('DELETE', endpoint); }
+    async delete(endpoint, body = null) { return this.request('DELETE', endpoint, body); }
 }
 
 /* ============================================================
@@ -1515,26 +1515,49 @@ class CitasView {
 
     cancelAppointment(id) {
         this.modal.open({
-            title: 'Cancelar Cita',
-            body: `<p class="text-slate-600 dark:text-slate-400">¿Está seguro de que desea cancelar la cita #${escapeHtml(String(id))}? Esta acción no se puede revertir.</p>`,
+            title: '<i class="fas fa-exclamation-triangle text-rose-500 mr-2"></i>Cancelar Cita',
+            body: `
+                <div class="space-y-4">
+                    <p class="text-sm text-slate-600 dark:text-slate-300">
+                        ¿Estás segura de que deseas cancelar la cita <strong class="text-rose-600 dark:text-rose-400">#${escapeHtml(String(id))}</strong>? Esta acción no se puede revertir.
+                    </p>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
+                            Motivo de cancelación <span class="text-slate-400 font-normal lowercase">(opcional)</span>
+                        </label>
+                        <textarea id="cancelReasonInput" rows="3" placeholder="Ej: Imprevisto laboral, viaje de última hora, cambio de planes..."
+                            class="app-input w-full px-3 py-2.5 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-slate-700 dark:text-slate-300 text-xs resize-none"></textarea>
+                    </div>
+                    <p class="text-[11px] text-slate-400 italic">
+                        <i class="fas fa-info-circle mr-1 text-brand-cyan"></i> Recuerda que las cancelaciones deben realizarse con al menos 24 horas de anticipación.
+                    </p>
+                </div>
+            `,
             buttons: [
-                { label: 'No, mantener', class: 'px-4 py-2 border-2 border-slate-300 text-slate-600 text-sm font-semibold rounded-xl hover:bg-slate-100 transition' },
                 {
-                    label: 'Sí, cancelar',
-                    class: 'px-4 py-2 bg-red-500 text-white text-sm font-semibold rounded-xl hover:bg-red-600 transition',
-                    onClick: () => this.doCancel(id),
+                    label: 'No, mantener cita',
+                    class: 'px-4 py-2 border-2 border-slate-300 dark:border-white/20 text-slate-600 dark:text-slate-300 text-sm font-semibold rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 transition'
+                },
+                {
+                    label: '<i class="fas fa-times mr-1.5"></i>Sí, cancelar cita',
+                    class: 'px-4 py-2 bg-rose-500 text-white text-sm font-semibold rounded-xl hover:bg-rose-600 transition shadow-sm',
+                    onClick: () => {
+                        const reasonEl = document.getElementById('cancelReasonInput');
+                        const reason = reasonEl ? reasonEl.value.trim() : '';
+                        this.doCancel(id, reason);
+                    },
                     close: false
                 }
             ]
         });
     }
 
-    async doCancel(id) {
+    async doCancel(id, reason = '') {
         this.modal.close();
         this.alerts.info('Procesando cancelación...');
 
         try {
-            await this.api.delete('/booking/appointments/' + id);
+            await this.api.delete('/booking/appointments/' + id, reason ? { reason } : null);
             this.alerts.success('Cita cancelada exitosamente.');
             this.citasLoaded = false;
             await this.load();
@@ -1915,6 +1938,12 @@ class CitasView {
         ];
 
         if (status === 'pending' || status === 'confirmed') {
+            buttons.push({
+                label: '<i class="fas fa-times mr-1.5"></i>Cancelar Cita',
+                class: 'px-4 py-2 border border-rose-300 dark:border-rose-700/50 text-rose-600 dark:text-rose-400 font-semibold text-sm rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/20 transition',
+                onClick: () => { this.modal.close(); this.cancelAppointment(id); },
+                close: false
+            });
             buttons.push({
                 label: '<i class="fas fa-calendar-alt mr-1.5"></i>Reprogramar',
                 class: 'px-4 py-2 bg-cyan-500 text-white font-semibold text-sm rounded-xl hover:bg-cyan-600 transition',

@@ -49,7 +49,8 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
                        pp.public_biography,
                        TRIM(CONCAT_WS(' ', u_prof.first_name, u_prof.last_name)) AS professional_name,
                        b.branch_name,
-                       sr.rating_id, sr.score AS rating_score, sr.comments AS rating_comments
+                       sr.rating_id, sr.score AS rating_score, sr.comments AS rating_comments,
+                       (SELECT ah.change_reason FROM appointment_history ah WHERE ah.appointment_id = a.appointment_id AND ah.new_status = 'CANCELLED' ORDER BY ah.history_id DESC LIMIT 1) AS history_cancel_reason
                 FROM appointment a
                 LEFT JOIN service s ON s.service_id = a.service_id
                 LEFT JOIN service_category sc ON sc.category_id = s.category_id
@@ -477,7 +478,9 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
             'rating_id'          => isset($row['rating_id']) && $row['rating_id'] !== null ? (int)$row['rating_id'] : null,
             'rating_score'       => isset($row['rating_score']) && $row['rating_score'] !== null ? (int)$row['rating_score'] : null,
             'rating_comments'    => $row['rating_comments'] ?? null,
-            'cancellation_reason' => isset($row['cancellation_reason']) && trim((string)$row['cancellation_reason']) !== '' ? trim((string)$row['cancellation_reason']) : null,
+            'cancellation_reason' => isset($row['cancellation_reason']) && trim((string)$row['cancellation_reason']) !== '' 
+                ? trim((string)$row['cancellation_reason']) 
+                : (isset($row['history_cancel_reason']) && trim((string)$row['history_cancel_reason']) !== '' ? trim((string)$row['history_cancel_reason']) : null),
             'created_at'         => isset($row['created_at']) ? (string)$row['created_at'] : null,
         ];
     }
