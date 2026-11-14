@@ -89,9 +89,39 @@
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
 }
 
-/* Category filter pill */
-.cat-filter {
-    transition: all 0.2s ease;
+/* F-09: Tarjeta clickeable con feedback visual de hover con borde brand-cyan */
+.service-card[role="button"]:hover {
+    border-color: var(--color-primary);
+    box-shadow: 0 6px 24px rgba(0, 208, 255, 0.15);
+    transform: translateY(-2px);
+}
+
+.service-card[role="button"]:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+/* F-09: Skeleton Loader animación */
+@keyframes skeletonPulse {
+    0%, 100% { opacity: 0.6; }
+    50%       { opacity: 0.3; }
+}
+
+.service-detail-skeleton .h-4,
+.service-detail-skeleton .h-36 {
+    animation: skeletonPulse 1.4s ease-in-out infinite;
+}
+
+/* F-09: Modal de detalle — layout del footer con 2 botones */
+.app-modal__footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.app-modal__footer button:first-child:not(:last-child) {
+    margin-right: auto;
 }
 
 .cat-filter.active {

@@ -349,6 +349,38 @@ class ModalManager {
     isOpen() {
         return this.modalEl && this.modalEl.classList.contains('app-modal-overlay--visible');
     }
+
+    /**
+     * F-09: Actualiza solo el body del modal ya abierto (usado tras cargar datos de la API).
+     * Permite patrón Skeleton Loader → contenido real sin re-abrir el modal.
+     * @param {string} htmlContent
+     */
+    setBody(htmlContent) {
+        if (this.modalEl) {
+            this.modalEl.querySelector('.app-modal__body').innerHTML = htmlContent;
+        }
+    }
+
+    /**
+     * F-09: Reemplaza los botones del footer del modal ya abierto.
+     * @param {Array<{label: string, class?: string, onClick?: Function, close?: boolean}>} buttons
+     */
+    setButtons(buttons) {
+        if (!this.modalEl) return;
+        const footer = this.modalEl.querySelector('.app-modal__footer');
+        footer.innerHTML = '';
+        buttons.forEach(btn => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = btn.class || 'px-4 py-2 bg-brand-cyan text-white font-semibold text-sm rounded-xl hover:bg-brand-cyanHover transition';
+            button.innerHTML = btn.label;
+            button.addEventListener('click', () => {
+                if (btn.onClick) btn.onClick();
+                if (btn.close !== false) this.close();
+            });
+            footer.appendChild(button);
+        });
+    }
 }
 
 /* ============================================================
@@ -374,27 +406,63 @@ class CatalogView {
         this.categoriesLoaded = false;
         this.currentCategory = 'todos';
         this.allCategories = [];
+        // F-09: Cache en memoria para detalles de servicio — evita llamadas redundantes a la API
+        this.serviceDetailsCache = {};
 
         this.SERVICE_ICONS = {
-            cabello: '', unas: '', facial: '', cuidado: '',
-            colorimetria: '', estilismo: '️', cejas: '',
-            'estetica facial y avanzada': '',
-            micropigmentacion: '',
-            'cejas pestañas y cera': '',
-            depilacion: '',
-            laser: 'âa¡',
-            default: ''
+            cabello: '💇', unas: '💅', facial: '✨', cuidado: '🌿',
+            colorimetria: '🎨', estilismo: '💄', cejas: '👁️',
+            'estetica facial y avanzada': '✨',
+            micropigmentacion: '🖊️',
+            'cejas pestañas y cera': '👁️',
+            depilacion: '💎',
+            laser: '⚡',
+            default: '💆'
         };
 
         this.CATEGORY_ICONS = {
-            cabello: '', unas: '', facial: '', cuidado: '',
-            colorimetria: '', estilismo: '️', cejas: '',
-            'estetica facial y avanzada': '',
-            micropigmentacion: '',
-            'cejas pestañas y cera': '',
-            depilacion: '',
-            laser: 'âa¡',
-            default: ''
+            cabello: '💇', unas: '💅', facial: '✨', cuidado: '🌿',
+            colorimetria: '🎨', estilismo: '💄', cejas: '👁️',
+            'estetica facial y avanzada': '✨',
+            micropigmentacion: '🖊️',
+            'cejas pestañas y cera': '👁️',
+            depilacion: '💎',
+            laser: '⚡',
+            default: '💆'
+        };
+
+        // F-09: Gradientes hero por categoría para el modal de detalle
+        this.CATEGORY_GRADIENTS = {
+            cabello:                    'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+            colorimetria:               'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)',
+            estilismo:                  'linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)',
+            unas:                       'linear-gradient(135deg, #fa709a 0%, #fee140 100%)',
+            facial:                     'linear-gradient(135deg, #a1ffce 0%, #faffd1 100%)',
+            'estetica facial y avanzada': 'linear-gradient(135deg, #96fbc4 0%, #f9f586 100%)',
+            cuidado:                    'linear-gradient(135deg, #84fab0 0%, #8fd3f4 100%)',
+            micropigmentacion:          'linear-gradient(135deg, #e0c3fc 0%, #8ec5fc 100%)',
+            cejas:                      'linear-gradient(135deg, #d4fc79 0%, #96e6a1 100%)',
+            'cejas pestañas y cera':    'linear-gradient(135deg, #d4fc79 0%, #96e6a1 100%)',
+            depilacion:                 'linear-gradient(135deg, #fccb90 0%, #d57eeb 100%)',
+            laser:                      'linear-gradient(135deg, #2af598 0%, #009efd 100%)',
+            default:                    'linear-gradient(135deg, #00d0ff 0%, #0099cc 100%)',
+        };
+
+        // F-09: Consejos previos por categoría para el modal de detalle
+        this.CATEGORY_TIPS = {
+            cabello:        ['Llega con el cabello sin productos de peinado para mejores resultados.', 'Infórmanos de tratamientos químicos previos (tinte, keratina, etc.).'],
+            colorimetria:   ['Haz una prueba de alergia 48h antes si es tu primer tinte.', 'Llega sin productos en el cabello para que el color tome mejor.'],
+            estilismo:      ['Si deseas un cambio radical, trae inspiración o fotos de referencia.'],
+            unas:           ['Retira el esmalte anterior antes de tu cita para optimizar el tiempo.', 'Hidrata tus manos o pies la noche antes.'],
+            facial:         ['Llega con el rostro limpio y sin maquillaje.', 'Infórmanos si tienes piel sensible o alergias a cosméticos.'],
+            'estetica facial y avanzada': ['Llega con el rostro limpio y sin maquillaje.', 'Evita la exposición solar directa 48h antes del tratamiento.'],
+            cuidado:        ['Mantén buena hidratación el día del servicio.'],
+            micropigmentacion: ['No consumas alcohol ni anticoagulantes 24h antes.', 'Llega descansado/a y con la zona limpia sin cremas.'],
+            cejas:          ['No depiles las cejas al menos 2 semanas antes para que la especialista vea tu forma natural.'],
+            'cejas pestañas y cera': ['No uses rímel o maquillaje en la zona el día de tu cita.'],
+            depilacion:     ['El vello debe tener al menos 3 mm de longitud para una depilación efectiva.', 'Exfolia la zona 24h antes para mejores resultados.'],
+            laser:          ['Evita la exposición solar al menos 2 semanas antes y después del tratamiento.', 'La zona debe estar limpia y sin bronceador artificial.'],
+            default:        ['Llega puntual — llegadas tardías pueden reducir el tiempo de tu cita.', 'Si necesitas cancelar, hazlo con al menos 24h de anticipación.'],
         };
     }
 
@@ -492,15 +560,37 @@ class CatalogView {
         services.forEach(service => {
             const catRaw = (service.category_name || service.category || service.categoria || '').toLowerCase();
             const cat = catRaw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/,/g, '').trim();
-            const catId = service.category_id || 0;
             const icon = this.SERVICE_ICONS[cat] || this.SERVICE_ICONS[catRaw] || this.SERVICE_ICONS.default;
             const name = service.name || service.nombre || service.service_name || 'Servicio';
             const price = parseFloat(service.base_price || service.price || service.precio || 0).toFixed(2);
             const id = service.service_id || service.id || 0;
+            const durationMinutes = parseInt(service.duration_minutes || service.estimated_duration_minutes || service.duration || 30, 10);
+
+            // F-09: Pre-poblar cache con datos del listado para carga instantánea en el modal de detalle
+            if (id && !this.serviceDetailsCache[id]) {
+                this.serviceDetailsCache[id] = service;
+            }
 
             const card = document.createElement('article');
-            card.className = 'service-card bg-white dark:bg-white/5 rounded-2xl shadow-sm border border-slate-200 dark:border-white/10 p-4 flex items-center justify-between gap-3';
+            // F-09: Tarjeta clickeable — cursor-pointer, hover con borde brand-cyan
+            card.className = 'service-card bg-white dark:bg-white/5 rounded-2xl shadow-sm border border-slate-200 dark:border-white/10 p-4 flex items-center justify-between gap-3 cursor-pointer';
             card.setAttribute('data-cat', cat);
+            card.setAttribute('data-service-id', String(id));
+            card.setAttribute('role', 'button');
+            card.setAttribute('aria-label', `Ver detalle de ${name}`);
+            card.tabIndex = 0;
+
+            // F-09: Click en la tarjeta abre el modal de detalle
+            card.addEventListener('click', (e) => {
+                // No disparar modal si el click fue en el botón "Reservar" (stopPropagation lo evita)
+                this.showServiceDetail(id, name, price, cat, durationMinutes);
+            });
+            card.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    this.showServiceDetail(id, name, price, cat, durationMinutes);
+                }
+            });
 
             const leftDiv = document.createElement('div');
             leftDiv.className = 'flex items-center gap-3';
@@ -508,8 +598,6 @@ class CatalogView {
             const iconDiv = document.createElement('div');
             iconDiv.className = 'w-14 h-14 rounded-xl bg-slate-50 dark:bg-white/5 flex items-center justify-center text-2xl';
             iconDiv.textContent = icon;
-
-            const durationMinutes = parseInt(service.duration_minutes || service.estimated_duration_minutes || service.duration || 30, 10);
 
             const infoDiv = document.createElement('div');
             infoDiv.className = 'flex-1 min-w-0';
@@ -542,12 +630,183 @@ class CatalogView {
             const reserveBtn = document.createElement('button');
             reserveBtn.className = 'px-4 py-2 bg-brand-cyan text-white font-semibold text-sm rounded-xl hover:bg-brand-cyanHover transition transform hover:-translate-y-0.5 whitespace-nowrap';
             reserveBtn.textContent = 'Reservar';
-            reserveBtn.addEventListener('click', () => this.selectService(id, name, price));
+            // F-09: stopPropagation evita que el click en "Reservar" abra el modal de detalle
+            reserveBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.selectService(id, name, price);
+            });
 
             card.appendChild(leftDiv);
             card.appendChild(reserveBtn);
             grid.appendChild(card);
         });
+    }
+
+    /**
+     * F-09: Muestra el modal de detalle completo de un servicio antes de reservar.
+     * Implementa:
+     *  - Cache en memoria (serviceDetailsCache) para carga instantánea en reaperturas.
+     *  - Skeleton Loader inmediato mientras se consulta la API.
+     *  - Hero visual con gradiente por categoría, métricas, descripción y consejos.
+     *  - Botón "Reservar Cita Ahora" que transiciona fluidamente al modal de agendamiento.
+     *
+     * @param {number} id             ID del servicio
+     * @param {string} name           Nombre del servicio (desde el listado)
+     * @param {string|number} price   Precio base (desde el listado)
+     * @param {string} cat            Categoría normalizada
+     * @param {number} durationMinutes Duración en minutos (desde el listado)
+     */
+    async showServiceDetail(id, name, price, cat, durationMinutes) {
+        const catNorm = (cat || 'default').toLowerCase();
+        const icon     = this.SERVICE_ICONS[catNorm] || this.SERVICE_ICONS.default;
+        const gradient = this.CATEGORY_GRADIENTS[catNorm] || this.CATEGORY_GRADIENTS.default;
+        const tips     = this.CATEGORY_TIPS[catNorm] || this.CATEGORY_TIPS.default;
+        const priceFormatted = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(parseFloat(price));
+
+        // Skeleton Loader inmediato — el modal se abre en 0ms mientras carga la API
+        this.modal.open({
+            title: escapeHtml(name),
+            body: `
+                <div class="service-detail-skeleton animate-pulse">
+                    <div class="rounded-2xl mb-4 h-36" style="background: ${escapeHtml(gradient)}; opacity: 0.6;"></div>
+                    <div class="h-4 bg-slate-200 dark:bg-white/10 rounded mb-2 w-3/4"></div>
+                    <div class="h-4 bg-slate-200 dark:bg-white/10 rounded mb-2 w-full"></div>
+                    <div class="h-4 bg-slate-200 dark:bg-white/10 rounded mb-2 w-5/6"></div>
+                    <div class="h-4 bg-slate-200 dark:bg-white/10 rounded mb-2 w-2/3"></div>
+                    <p class="text-xs text-slate-400 text-center mt-4">Cargando detalle del servicio…</p>
+                </div>
+            `,
+            buttons: [],
+            closeOnOverlay: true,
+        });
+
+        try {
+            // F-09: Cache en memoria — reaperturas del mismo servicio son instantáneas
+            let serviceData = this.serviceDetailsCache[id];
+            if (!serviceData) {
+                const result  = await this.api.get('/catalog/services/' + id);
+                serviceData   = result.data || result;
+                this.serviceDetailsCache[id] = serviceData;
+            }
+
+            const descRaw        = serviceData.description || '';
+            const descText       = descRaw.trim() || `Servicio profesional de ${escapeHtml(name)} en nuestra estética. Agenda tu cita y déjate cuidar por nuestras especialistas.`;
+            const cleanupMin     = parseInt(serviceData.cleanup_margin_minutes || 0, 10);
+            const durationReal   = parseInt(serviceData.duration_minutes || durationMinutes || 30, 10);
+            const categoryLabel  = serviceData.category_name || cat || 'General';
+            const priceReal      = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(parseFloat(serviceData.base_price || price));
+
+            const cleanupHTML = cleanupMin > 0
+                ? `<div class="flex items-center gap-2 bg-amber-50 dark:bg-amber-900/20 border border-amber-100 dark:border-amber-800/30 rounded-xl px-3 py-2">
+                     <span class="text-base">🧹</span>
+                     <div>
+                       <p class="text-[10px] font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wider">Preparación cabina</p>
+                       <p class="text-sm font-bold text-amber-800 dark:text-amber-300">${escapeHtml(formatDuration(cleanupMin))}</p>
+                     </div>
+                   </div>`
+                : '';
+
+            const tipsHTML = tips.map(tip =>
+                `<li class="flex items-start gap-2 text-xs text-slate-600 dark:text-slate-400">
+                   <span class="text-brand-cyan mt-0.5 flex-shrink-0">✓</span>
+                   <span>${escapeHtml(tip)}</span>
+                 </li>`
+            ).join('');
+
+            // Actualiza el body del modal con el detalle enriquecido
+            this.modal.setBody(`
+                <!-- Hero Visual con gradiente por categoría -->
+                <div class="rounded-2xl mb-4 overflow-hidden relative" style="background: ${escapeHtml(gradient)}; min-height: 120px;">
+                    <div class="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
+                        <span class="text-5xl mb-2 drop-shadow-sm">${icon}</span>
+                        <span class="inline-flex items-center gap-1.5 px-3 py-1 bg-white/20 backdrop-blur-sm rounded-full text-white text-xs font-semibold">
+                            🏷️ ${escapeHtml(categoryLabel)}
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Precio + Duración destacados -->
+                <div class="flex items-center justify-between mb-4 px-1">
+                    <div>
+                        <p class="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Precio</p>
+                        <p class="text-xl font-extrabold text-brand-gold leading-tight">${escapeHtml(priceReal)}</p>
+                    </div>
+                    <div class="text-right">
+                        <p class="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Duración estimada</p>
+                        <p class="text-xl font-extrabold text-brand-cyan leading-tight">⏱️ ${escapeHtml(formatDuration(durationReal))}</p>
+                    </div>
+                </div>
+
+                <!-- Métricas adicionales -->
+                <div class="grid grid-cols-${cleanupMin > 0 ? '2' : '1'} gap-2 mb-4">
+                    <div class="flex items-center gap-2 bg-cyan-50 dark:bg-cyan-900/20 border border-cyan-100 dark:border-cyan-800/30 rounded-xl px-3 py-2">
+                        <span class="text-base">⏱️</span>
+                        <div>
+                            <p class="text-[10px] font-semibold text-cyan-700 dark:text-cyan-400 uppercase tracking-wider">Tiempo en silla</p>
+                            <p class="text-sm font-bold text-cyan-800 dark:text-cyan-300">${escapeHtml(formatDuration(durationReal))}</p>
+                        </div>
+                    </div>
+                    ${cleanupHTML}
+                </div>
+
+                <!-- Descripción completa -->
+                <div class="mb-4">
+                    <h4 class="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-2">📋 Descripción</h4>
+                    <p class="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">${escapeHtml(descText)}</p>
+                </div>
+
+                <!-- Consejos previos al servicio -->
+                <div class="bg-slate-50 dark:bg-white/5 border border-slate-100 dark:border-white/10 rounded-2xl p-3 mb-2">
+                    <h4 class="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-2.5">💡 Antes de tu cita</h4>
+                    <ul class="space-y-1.5">${tipsHTML}</ul>
+                </div>
+            `);
+
+            // Botones de acción en el footer
+            this.modal.setButtons([
+                {
+                    label: '← Volver al Catálogo',
+                    class: 'px-4 py-2.5 bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-300 font-semibold text-sm rounded-xl hover:bg-slate-200 dark:hover:bg-white/20 transition',
+                    onClick: () => { /* modal.close() se llama automaticamente */ },
+                    close: true,
+                },
+                {
+                    label: '📅 Reservar Cita Ahora',
+                    class: 'px-4 py-2.5 bg-brand-cyan text-white font-bold text-sm rounded-xl hover:bg-brand-cyanHover transition shadow-sm',
+                    onClick: () => {
+                        this.modal.close();
+                        this.selectService(id, name, parseFloat(price).toFixed(2));
+                    },
+                    close: false,
+                },
+            ]);
+
+        } catch (err) {
+            // Error de red o 404 — mostrar mensaje amigable sin romper el modal
+            this.modal.setBody(`
+                <div class="py-6 text-center">
+                    <p class="text-4xl mb-3">😔</p>
+                    <p class="font-semibold text-slate-700 dark:text-slate-300 mb-1">No se pudo cargar el detalle</p>
+                    <p class="text-sm text-slate-500 dark:text-slate-400">Verifica tu conexión e inténtalo de nuevo.</p>
+                </div>
+            `);
+            this.modal.setButtons([
+                {
+                    label: 'Cerrar',
+                    class: 'px-4 py-2 bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-300 font-semibold text-sm rounded-xl hover:bg-slate-200 transition',
+                    close: true,
+                },
+                {
+                    label: 'Reservar de todas formas',
+                    class: 'px-4 py-2 bg-brand-cyan text-white font-bold text-sm rounded-xl hover:bg-brand-cyanHover transition',
+                    onClick: () => {
+                        this.modal.close();
+                        this.selectService(id, name, parseFloat(price).toFixed(2));
+                    },
+                    close: false,
+                },
+            ]);
+        }
     }
 
     filterByCategory(cat) {

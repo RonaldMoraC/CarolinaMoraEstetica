@@ -5,7 +5,7 @@ namespace App\Application\Catalog\BrowseCatalog;
 
 use App\Domain\Catalog\Repositories\ServiceRepositoryInterface;
 
-final class BrowseServiceCatalogUseCase
+class BrowseServiceCatalogUseCase
 {
     private ServiceRepositoryInterface $serviceRepository;
 
