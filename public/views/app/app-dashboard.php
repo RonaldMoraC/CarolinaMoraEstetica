@@ -110,6 +110,27 @@ ob_start();
             </button>
         </form>
 
+        <!-- ====== NOTIFICACIONES PWA (F-07) ====== -->
+        <div class="mt-6 pt-5 border-t border-slate-200 dark:border-white/10" id="notificationSettingsCard">
+            <div class="flex items-start justify-between gap-3 mb-2">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-amber-500 flex items-center justify-center text-sm flex-shrink-0">
+                        🔔
+                    </div>
+                    <div>
+                        <h3 class="text-xs font-bold text-slate-800 dark:text-white uppercase tracking-wider">Recordatorios de Citas (PWA)</h3>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400">Recibe avisos en tu dispositivo antes de tus citas programadas.</p>
+                    </div>
+                </div>
+                <span id="notifStatusBadge" class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300">
+                    Comprobando...
+                </span>
+            </div>
+            <div id="notifActionsContainer" class="mt-3">
+                <!-- Se inyecta dinámicamente según el estado del permiso -->
+            </div>
+        </div>
+
         <!-- Logout -->
         <div class="mt-5 pt-4 border-t border-slate-200 dark:border-white/10">
             <button data-action="logout"

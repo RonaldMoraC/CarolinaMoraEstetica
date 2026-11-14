@@ -28,6 +28,7 @@ use App\Infrastructure\Catalog\Http\UpdateServiceController;
 use App\Infrastructure\Catalog\Http\GetCategoriesController;
 use App\Infrastructure\Catalog\Http\GetProfessionalsByServiceController;
 use App\Infrastructure\Staffing\Http\GetProfessionalsController;
+use App\Infrastructure\Notification\Http\PushSubscriptionController;
 use App\Infrastructure\Staffing\Http\GetSlotsController;
 use App\Infrastructure\Staffing\Http\SaveScheduleController;
 use App\Infrastructure\Staffing\Http\ScheduleExceptionController;
@@ -161,6 +162,12 @@ $router->group('/api/v1/booking', function(Router $r) {
 $router->group('/api/v1/admin', function(Router $r) {
     $r->get('/metrics', [AdminMetricsController::class, 'handle']);
     $r->get('/analytics', [AdminAnalyticsController::class, 'handle']);
+}, [AuthMiddleware::class]);
+
+// Rutas Protegidas para Notificaciones Web PWA (F-07)
+$router->group('/api/v1/notifications', function(Router $r) {
+    $r->post('/push-subscriptions', [PushSubscriptionController::class, 'subscribe']);
+    $r->delete('/push-subscriptions', [PushSubscriptionController::class, 'unsubscribe']);
 }, [AuthMiddleware::class]);
 
 // Rutas del Catálogo â¬ Listado público (PWA + Admin), mutaciones protegidas

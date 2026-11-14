@@ -1197,6 +1197,9 @@ class CitasView {
 
             this.render(appointments);
             this.citasLoaded = true;
+            if (AppClient.notificationManager) {
+                AppClient.notificationManager.checkUpcomingReminders(appointments);
+            }
         } catch (error) {
             container.innerHTML = '<p class="text-center text-red-400 py-8 text-sm">' + escapeHtml(error.message) + '</p>';
         }
@@ -2012,6 +2015,9 @@ class ProfileView {
 
             this.store.setState({ profile: user, user: { name, email, allergies, preferences } });
             this.profileLoaded = true;
+            if (AppClient.notificationManager) {
+                AppClient.notificationManager.updateUI();
+            }
         } catch (error) {
             // Fallback to localStorage if API fails
             const name = localStorage.getItem('user_name') || '';
@@ -2031,6 +2037,9 @@ class ProfileView {
             if (preferencesEl) preferencesEl.value = preferences;
 
             this.profileLoaded = true;
+            if (AppClient.notificationManager) {
+                AppClient.notificationManager.updateUI();
+            }
         }
     }
 
@@ -2173,10 +2182,257 @@ class OfflineIndicator {
 }
 
 /* ============================================================
-   11. APP INITIALIZER (Singleton)
+   11. NOTIFICATION MANAGER (PWA Push & Local Reminders - F-07)
+   ============================================================ */
+class NotificationManager {
+    constructor(api, alerts) {
+        this.api = api;
+        this.alerts = alerts;
+        this.swRegistration = null;
+        this.initialized = false;
+    }
+
+    async init() {
+        if (!('serviceWorker' in navigator) || !('Notification' in window)) {
+            console.log('[NotificationManager] Notificaciones no soportadas en este navegador o entorno.');
+            this.updateUI();
+            return;
+        }
+
+        try {
+            // Registrar o conectar con el Service Worker en el ámbito del proyecto
+            this.swRegistration = await navigator.serviceWorker.register(basePath + '/sw.js', { scope: basePath + '/' });
+            console.log('[NotificationManager] Service Worker registrado exitosamente:', this.swRegistration.scope);
+            this.initialized = true;
+
+            this.updateUI();
+
+            if (Notification.permission === 'granted') {
+                this.syncSubscription();
+            }
+        } catch (e) {
+            console.warn('[NotificationManager] Error al inicializar Service Worker:', e);
+            this.updateUI();
+        }
+    }
+
+    isSupported() {
+        return ('Notification' in window) && ('serviceWorker' in navigator);
+    }
+
+    getPermission() {
+        if (!this.isSupported()) return 'unsupported';
+        return Notification.permission; // 'default', 'granted', 'denied'
+    }
+
+    async requestPermission() {
+        if (!this.isSupported()) {
+            this.alerts.warning('Tu navegador no soporta notificaciones web.');
+            return false;
+        }
+
+        try {
+            const permission = await Notification.requestPermission();
+            this.updateUI();
+
+            if (permission === 'granted') {
+                this.alerts.success('¡Recordatorios de citas activados exitosamente!');
+                localStorage.setItem('pwa_notifications_enabled', 'true');
+
+                // Disparar confirmación visual inmediata
+                await this.sendLocalNotification('🔔 Recordatorios Activados', {
+                    body: '¡Listo! Te avisaremos con anticipación antes de tus citas en Carolina Mora Estética.',
+                    tag: 'welcome-notification'
+                });
+
+                await this.syncSubscription();
+                return true;
+            } else if (permission === 'denied') {
+                this.alerts.warning('Permiso de notificaciones bloqueado en los ajustes de tu navegador.');
+                return false;
+            }
+        } catch (e) {
+            console.error('[NotificationManager] Error solicitando permiso:', e);
+            return false;
+        }
+        return false;
+    }
+
+    async sendLocalNotification(title, options = {}) {
+        if (this.getPermission() !== 'granted') return false;
+
+        const defaultOpts = {
+            icon: basePath + '/public/favicon.ico',
+            badge: basePath + '/public/favicon.ico',
+            vibrate: [100, 50, 100],
+            data: {
+                url: basePath + '/app/mis-citas'
+            }
+        };
+
+        const finalOpts = { ...defaultOpts, ...options };
+
+        if (this.swRegistration && this.swRegistration.showNotification) {
+            try {
+                await this.swRegistration.showNotification(title, finalOpts);
+                return true;
+            } catch (e) {
+                // Fallback a notificación directa si el SW está ocupado
+            }
+        }
+
+        try {
+            new Notification(title, finalOpts);
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    async sendTestNotification() {
+        const sent = await this.sendLocalNotification('✨ Prueba de Recordatorio', {
+            body: 'Tu dispositivo está listo para recibir avisos de tus citas en Carolina Mora Estética.',
+            tag: 'test-reminder'
+        });
+
+        if (sent) {
+            this.alerts.info('Notificación de prueba enviada a tu dispositivo.');
+        } else {
+            this.alerts.warning('No se pudo emitir la notificación. Verifica los permisos de tu navegador.');
+        }
+    }
+
+    async syncSubscription() {
+        if (!this.swRegistration || !('pushManager' in this.swRegistration)) return;
+
+        try {
+            const sub = await this.swRegistration.pushManager.getSubscription();
+            if (sub) {
+                await this.api.post('/notifications/push-subscriptions', sub.toJSON()).catch(() => {});
+            }
+        } catch (e) {
+            // Silencioso: no bloquear flujo
+        }
+    }
+
+    updateUI() {
+        const badge = document.getElementById('notifStatusBadge');
+        const container = document.getElementById('notifActionsContainer');
+        if (!badge || !container) return;
+
+        const state = this.getPermission();
+
+        if (state === 'unsupported') {
+            badge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500';
+            badge.textContent = 'No soportado';
+            container.innerHTML = '<p class="text-xs text-slate-400">Este navegador o modo de navegación privada no soporta notificaciones web.</p>';
+            return;
+        }
+
+        if (state === 'granted') {
+            badge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-800/40';
+            badge.innerHTML = '<i class="fas fa-check-circle mr-1"></i>Activadas';
+            container.innerHTML = `
+                <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3 bg-emerald-50/50 dark:bg-emerald-950/10 rounded-xl border border-emerald-200/50 dark:border-emerald-900/30">
+                    <div>
+                        <p class="text-xs font-semibold text-emerald-800 dark:text-emerald-300">Recordatorios activos</p>
+                        <p class="text-[11px] text-emerald-700/80 dark:text-emerald-400/80">Recibirás alertas en tu pantalla antes de cada cita.</p>
+                    </div>
+                    <button type="button" id="btnTestNotif"
+                        class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition shadow-sm flex items-center gap-1.5 flex-shrink-0">
+                        <i class="fas fa-paper-plane text-[10px]"></i> Probar Alerta
+                    </button>
+                </div>
+            `;
+            const testBtn = document.getElementById('btnTestNotif');
+            if (testBtn) testBtn.addEventListener('click', () => this.sendTestNotification());
+            return;
+        }
+
+        if (state === 'denied') {
+            badge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 dark:bg-rose-950/30 dark:text-rose-400 border border-rose-300 dark:border-rose-800/40';
+            badge.innerHTML = '<i class="fas fa-ban mr-1"></i>Bloqueadas';
+            container.innerHTML = `
+                <div class="p-3 bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/40 rounded-xl text-xs text-rose-700 dark:text-rose-300">
+                    <p class="font-semibold mb-1"><i class="fas fa-exclamation-triangle mr-1"></i>Permiso bloqueado en el navegador</p>
+                    <p class="text-[11px] text-rose-600 dark:text-rose-400">Para recibir avisos, debes habilitar las notificaciones en el icono de candado o ajustes de tu navegador.</p>
+                </div>
+            `;
+            return;
+        }
+
+        // Estado 'default' (pendiente de solicitar)
+        badge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400 border border-amber-300 dark:border-amber-800/40';
+        badge.innerHTML = '<i class="fas fa-clock mr-1"></i>Pendiente';
+        container.innerHTML = `
+            <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3 bg-amber-50/60 dark:bg-amber-950/20 rounded-xl border border-amber-200/60 dark:border-amber-900/40">
+                <div>
+                    <p class="text-xs font-semibold text-amber-800 dark:text-amber-300">¿Deseas no olvidar tus citas?</p>
+                    <p class="text-[11px] text-amber-700/80 dark:text-amber-400/80">Activa los recordatorios automáticos en este dispositivo.</p>
+                </div>
+                <button type="button" id="btnEnableNotif"
+                    class="w-full sm:w-auto px-4 py-2 bg-brand-cyan text-white text-xs font-semibold rounded-xl hover:bg-brand-cyanHover transition shadow-sm flex items-center justify-center gap-1.5 flex-shrink-0">
+                    <i class="fas fa-bell text-xs"></i> Activar Ahora
+                </button>
+            </div>
+        `;
+        const enableBtn = document.getElementById('btnEnableNotif');
+        if (enableBtn) enableBtn.addEventListener('click', () => this.requestPermission());
+    }
+
+    checkUpcomingReminders(appointments) {
+        if (this.getPermission() !== 'granted' || !Array.isArray(appointments)) return;
+
+        const now = new Date();
+        const todayStr = now.toISOString().split('T')[0];
+
+        const activeAppts = appointments.filter(a => {
+            const st = (a.status || a.estado || '').toUpperCase();
+            return st === 'CONFIRMED' || st === 'PENDING';
+        });
+
+        for (const appt of activeAppts) {
+            const apptDate = appt.date;
+            if (!apptDate) continue;
+
+            const timeStr = appt.time ? (appt.time.length === 5 ? appt.time + ':00' : appt.time) : '10:00:00';
+            const apptDateTime = new Date(apptDate + 'T' + timeStr);
+            const diffMs = apptDateTime.getTime() - now.getTime();
+            const diffHours = diffMs / (1000 * 60 * 60);
+
+            // Avisar si la cita es en las próximas 36 horas y aún no ha ocurrido
+            if (diffHours > 0 && diffHours <= 36) {
+                const id = appt.id || appt.appointment_id;
+                const storageKey = `notif_reminder_${id}_${todayStr}`;
+
+                if (!localStorage.getItem(storageKey)) {
+                    const service = appt.service_name || 'tu tratamiento';
+                    const time12 = formatTime12h(timeStr);
+                    const isToday = apptDate === todayStr;
+                    const dateMsg = isToday ? 'HOY' : 'mañana';
+
+                    this.sendLocalNotification(`Recordatorio de Cita (${dateMsg})`, {
+                        body: `Tienes agendado "${service}" ${dateMsg} a las ${time12}. ¡Te esperamos en Carolina Mora Estética!`,
+                        tag: `reminder-${id}`,
+                        data: {
+                            url: basePath + '/app/mis-citas',
+                            appointmentId: id
+                        }
+                    });
+
+                    localStorage.setItem(storageKey, 'true');
+                    break; // Un recordatorio por sesión para no saturar
+                }
+            }
+        }
+    }
+}
+
+/* ============================================================
+   12. APP INITIALIZER (Singleton)
    ============================================================ */
 const AppClient = (() => {
-    let api, store, alerts, modal, catalogView, citasView, profileView, router, offline;
+    let api, store, alerts, modal, catalogView, citasView, profileView, router, offline, notificationManager;
 
     return {
         init() {
@@ -2190,10 +2446,15 @@ const AppClient = (() => {
             profileView = new ProfileView(api, store, alerts);
             router = new AppRouter(catalogView, citasView, profileView, store);
             offline = new OfflineIndicator();
+            notificationManager = new NotificationManager(api, alerts);
 
             AppClient.catalogView = catalogView;
             AppClient.citasView = citasView;
             AppClient.profileView = profileView;
+            AppClient.notificationManager = notificationManager;
+
+            // Inicializar Service Worker y notificaciones PWA (F-07)
+            notificationManager.init();
 
             // Bind bottom nav buttons
             document.querySelectorAll('.nav-item').forEach(btn => {
