@@ -105,4 +105,102 @@ final class UpdateUserProfileUseCaseTest extends TestCase
         $this->useCase->execute(10, $dto);
         $this->assertTrue(true);
     }
+
+    public function testShouldUpdatePasswordSuccessfullyWhenCurrentPasswordMatches(): void
+    {
+        $currentHash = password_hash('MiClaveActual123', PASSWORD_BCRYPT);
+        $oldRow = [
+            'email' => 'ana@test.com',
+            'auth_phone' => '3001234567',
+            'first_name' => 'Ana',
+            'last_name' => 'Gomez',
+            'password_hash' => $currentHash,
+            'medical_notes_allergies' => null,
+            'consumption_preferences' => null
+        ];
+
+        $stmtOld = $this->createMock(PDOStatement::class);
+        $stmtOld->method('fetch')->willReturn($oldRow);
+
+        $stmtUser = $this->createMock(PDOStatement::class);
+        $stmtUser->method('execute')->willReturn(true);
+
+        $this->pdo->expects($this->exactly(2))
+            ->method('prepare')
+            ->willReturnOnConsecutiveCalls($stmtOld, $stmtUser);
+
+        $this->pdo->expects($this->once())->method('beginTransaction');
+        $this->pdo->expects($this->once())->method('commit');
+        $this->auditRepo->expects($this->once())->method('insert');
+
+        $dto = new UpdateProfileDTO(
+            password: 'NuevaPasswordSegura2026',
+            currentPassword: 'MiClaveActual123'
+        );
+
+        $this->useCase->execute(10, $dto);
+        $this->assertTrue(true);
+    }
+
+    public function testShouldThrowDomainExceptionWhenCurrentPasswordIsIncorrect(): void
+    {
+        $currentHash = password_hash('ClaveReal123', PASSWORD_BCRYPT);
+        $oldRow = [
+            'email' => 'ana@test.com',
+            'auth_phone' => '3001234567',
+            'first_name' => 'Ana',
+            'last_name' => 'Gomez',
+            'password_hash' => $currentHash,
+            'medical_notes_allergies' => null,
+            'consumption_preferences' => null
+        ];
+
+        $stmtOld = $this->createMock(PDOStatement::class);
+        $stmtOld->method('fetch')->willReturn($oldRow);
+
+        $this->pdo->expects($this->once())
+            ->method('prepare')
+            ->willReturn($stmtOld);
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('La contraseña actual ingresada es incorrecta.');
+
+        $dto = new UpdateProfileDTO(
+            password: 'NuevaPassword2026',
+            currentPassword: 'ClaveEquivocada999'
+        );
+
+        $this->useCase->execute(10, $dto);
+    }
+
+    public function testShouldThrowDomainExceptionWhenNewPasswordIsTooShort(): void
+    {
+        $currentHash = password_hash('ClaveReal123', PASSWORD_BCRYPT);
+        $oldRow = [
+            'email' => 'ana@test.com',
+            'auth_phone' => '3001234567',
+            'first_name' => 'Ana',
+            'last_name' => 'Gomez',
+            'password_hash' => $currentHash,
+            'medical_notes_allergies' => null,
+            'consumption_preferences' => null
+        ];
+
+        $stmtOld = $this->createMock(PDOStatement::class);
+        $stmtOld->method('fetch')->willReturn($oldRow);
+
+        $this->pdo->expects($this->once())
+            ->method('prepare')
+            ->willReturn($stmtOld);
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('La nueva contraseña debe tener al menos 6 caracteres.');
+
+        $dto = new UpdateProfileDTO(
+            password: '123', // Demasiado corta (<6)
+            currentPassword: 'ClaveReal123'
+        );
+
+        $this->useCase->execute(10, $dto);
+    }
 }

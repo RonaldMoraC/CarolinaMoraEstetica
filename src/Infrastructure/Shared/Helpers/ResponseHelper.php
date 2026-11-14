@@ -11,6 +11,8 @@ namespace App\Infrastructure\Shared\Helpers;
  */
 final class ResponseHelper
 {
+    public static bool $stopExecution = true;
+
     /** No se permite instanciar esta clase helper. */
     private function __construct() {}
 
@@ -22,18 +24,20 @@ final class ResponseHelper
      * @param string               $message    Explicación o mensaje para el cliente.
      * @param array<string, mixed> $data       Payload opcional de datos.
      * @param array<string, mixed> $meta       Metadatos opcionales (paginación, etc.).
-     * @return never
+     * @return void
      */
-    public static function json(int $statusCode, bool $success, string $message, array $data = [], array $meta = []): never
+    public static function json(int $statusCode, bool $success, string $message, array $data = [], array $meta = []): void
     {
-        // Limpiar buffers de salida previos
-        if (ob_get_level() > 0) {
+        // Limpiar buffers de salida previos sólo en producción/no-testing
+        if (self::$stopExecution && ob_get_level() > 0 && !defined('PHPUNIT_COMPOSER_INSTALL')) {
             ob_end_clean();
         }
 
-        header('Content-Type: application/json; charset=utf-8');
-        header('X-Content-Type-Options: nosniff');
-        http_response_code($statusCode);
+        if (PHP_SAPI !== 'cli' && !headers_sent()) {
+            header('Content-Type: application/json; charset=utf-8');
+            header('X-Content-Type-Options: nosniff');
+            http_response_code($statusCode);
+        }
 
         $payload = [
             'success'   => $success,
@@ -48,6 +52,8 @@ final class ResponseHelper
 
         echo (string) json_encode($payload, JSON_UNESCAPED_UNICODE);
 
-        exit;
+        if (self::$stopExecution && !defined('PHPUNIT_COMPOSER_INSTALL')) {
+            exit;
+        }
     }
 }

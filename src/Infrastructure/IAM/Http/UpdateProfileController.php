@@ -41,11 +41,14 @@ final class UpdateProfileController
 
         $userId = (int) $authUser['user_id'];
 
-        // 2. Leer input JSON (Skill 10)
-        $rawInput = (string) file_get_contents('php://input');
-        $body = json_decode($rawInput, true);
+        // 2. Leer input JSON (Skill 10 / Soporte desacoplado para testing)
+        $body = $params['body'] ?? null;
+        if (!is_array($body)) {
+            $rawInput = (string) file_get_contents('php://input');
+            $body = json_decode($rawInput, true);
+        }
 
-        if (json_last_error() !== JSON_ERROR_NONE || !is_array($body)) {
+        if (!is_array($body)) {
             GlobalExceptionHandler::emitRfc7807Response(
                 400,
                 'https://carolinamoraestetica.com/errors/invalid-json',
@@ -57,12 +60,27 @@ final class UpdateProfileController
         }
 
         try {
-            // 3. Sanitización y Validación Perimetral (Skill 10 / F-03)
+            // 3. Sanitización y Validación Perimetral (Skill 10 / F-03 / F-08)
             $firstName = array_key_exists('first_name', $body) ? trim((string)$body['first_name']) : null;
             $lastName  = array_key_exists('last_name', $body) ? trim((string)$body['last_name']) : null;
             $phone     = array_key_exists('phone', $body) ? trim((string)$body['phone']) : null;
             $email     = array_key_exists('email', $body) ? trim((string)$body['email']) : null;
             $password  = isset($body['password']) && $body['password'] !== '' ? (string)$body['password'] : null;
+            $currentPassword = isset($body['current_password']) && $body['current_password'] !== '' ? (string)$body['current_password'] : null;
+            $passwordConfirm = isset($body['password_confirmation']) && $body['password_confirmation'] !== '' ? (string)$body['password_confirmation'] : null;
+
+            // Validación de cambio de contraseña (F-08)
+            if ($password !== null) {
+                if ($currentPassword === null) {
+                    throw new InvalidArgumentException('Debe ingresar su contraseña actual para autorizar el cambio.');
+                }
+                if (strlen($password) < 6) {
+                    throw new InvalidArgumentException('La nueva contraseña debe tener al menos 6 caracteres.');
+                }
+                if ($passwordConfirm !== null && $password !== $passwordConfirm) {
+                    throw new InvalidArgumentException('La nueva contraseña y su confirmación no coinciden.');
+                }
+            }
 
             // Ficha clínica y preferencias de estética (MEDIO-04 / F-03)
             $medicalNotesAllergies = array_key_exists('medical_notes_allergies', $body)
@@ -89,7 +107,8 @@ final class UpdateProfileController
                 email: $email,
                 password: $password,
                 medicalNotesAllergies: $medicalNotesAllergies,
-                preferences: $preferences
+                preferences: $preferences,
+                currentPassword: $currentPassword
             );
 
             $this->useCase->execute($userId, $dto);

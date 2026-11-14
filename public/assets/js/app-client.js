@@ -2109,6 +2109,64 @@ class ProfileView {
             btnGuardar.textContent = 'Guardar Cambios';
         }
     }
+
+    async changePassword() {
+        const btnUpdate = document.getElementById('btnUpdatePassword');
+        const currentPassEl = document.getElementById('currentPasswordInput');
+        const newPassEl = document.getElementById('newPasswordInput');
+        const confirmPassEl = document.getElementById('confirmPasswordInput');
+
+        if (!currentPassEl || !newPassEl || !confirmPassEl || !btnUpdate) return;
+
+        const currentPass = currentPassEl.value;
+        const newPass = newPassEl.value;
+        const confirmPass = confirmPassEl.value;
+
+        if (!currentPass) {
+            this.alerts.warning('Por favor ingresa tu contraseña actual.');
+            currentPassEl.focus();
+            return;
+        }
+
+        if (newPass.length < 6) {
+            this.alerts.warning('La nueva contraseña debe tener al menos 6 caracteres.');
+            newPassEl.focus();
+            return;
+        }
+
+        if (newPass !== confirmPass) {
+            this.alerts.warning('La nueva contraseña y su confirmación no coinciden.');
+            confirmPassEl.focus();
+            return;
+        }
+
+        if (newPass === currentPass) {
+            this.alerts.warning('La nueva contraseña debe ser diferente a la contraseña actual.');
+            newPassEl.focus();
+            return;
+        }
+
+        btnUpdate.disabled = true;
+        btnUpdate.innerHTML = '<i class="fas fa-spinner fa-spin mr-1.5"></i>Actualizando...';
+
+        try {
+            await this.api.patch('/auth/me', {
+                current_password: currentPass,
+                password: newPass,
+                password_confirmation: confirmPass
+            });
+
+            this.alerts.success('¡Tu contraseña ha sido actualizada exitosamente!');
+            currentPassEl.value = '';
+            newPassEl.value = '';
+            confirmPassEl.value = '';
+        } catch (error) {
+            this.alerts.error(escapeHtml(error.message));
+        } finally {
+            btnUpdate.disabled = false;
+            btnUpdate.innerHTML = '<i class="fas fa-key text-xs mr-1.5"></i>Actualizar Contraseña';
+        }
+    }
 }
 
 /* ============================================================
@@ -2479,6 +2537,26 @@ const AppClient = (() => {
             if (profileForm) profileForm.addEventListener('submit', (e) => {
                 e.preventDefault();
                 profileView.save();
+            });
+
+            // Bind password change form (F-08)
+            const passwordForm = document.getElementById('passwordChangeForm');
+            if (passwordForm) passwordForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                profileView.changePassword();
+            });
+
+            // Bind password visibility toggles
+            document.querySelectorAll('.toggle-password').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const targetId = btn.getAttribute('data-target');
+                    const targetInput = document.getElementById(targetId);
+                    if (targetInput) {
+                        const isPassword = targetInput.type === 'password';
+                        targetInput.type = isPassword ? 'text' : 'password';
+                        btn.textContent = isPassword ? '🙈' : '👁️';
+                    }
+                });
             });
 
             // Bind logout

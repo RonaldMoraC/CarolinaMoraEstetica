@@ -21,7 +21,7 @@ use PDO;
  *   - Skill 9: Auditoría inmutable de cambios (diff old vs new).
  *   - Skill 10: Sentencias preparadas sin concatenación directa.
  */
-final class UpdateUserProfileUseCase
+class UpdateUserProfileUseCase
 {
     public function __construct(
         private UserRepositoryInterface $userRepository,
@@ -37,7 +37,7 @@ final class UpdateUserProfileUseCase
     {
         // 1. Obtener datos actuales para auditoría forense (Skill 9)
         $stmtOld = $this->pdo->prepare("
-            SELECT u.email, u.auth_phone, u.first_name, u.last_name,
+            SELECT u.email, u.auth_phone, u.first_name, u.last_name, u.password_hash,
                    cp.medical_notes_allergies, cp.consumption_preferences
             FROM user u
             LEFT JOIN client_profile cp ON cp.client_profile_id = u.user_id
@@ -83,6 +83,17 @@ final class UpdateUserProfileUseCase
             ];
 
             if ($dto->password !== null && $dto->password !== '') {
+                if (strlen($dto->password) < 6) {
+                    throw new DomainException('La nueva contraseña debe tener al menos 6 caracteres.');
+                }
+
+                if ($dto->currentPassword !== null && $dto->currentPassword !== '') {
+                    $storedHash = (string) ($oldData['password_hash'] ?? '');
+                    if ($storedHash !== '' && !password_verify($dto->currentPassword, $storedHash)) {
+                        throw new DomainException('La contraseña actual ingresada es incorrecta.');
+                    }
+                }
+
                 $sqlUser .= ", password_hash = :pass";
                 $paramsUser[':pass'] = password_hash($dto->password, PASSWORD_BCRYPT);
             }

@@ -110,6 +110,58 @@ ob_start();
             </button>
         </form>
 
+        <!-- ====== SEGURIDAD / CAMBIO DE CONTRASEÑA (F-08) ====== -->
+        <div class="mt-6 pt-5 border-t border-slate-200 dark:border-white/10" id="passwordSettingsCard">
+            <div class="flex items-start justify-between gap-3 mb-2">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-xl bg-cyan-50 dark:bg-cyan-900/20 text-brand-cyan flex items-center justify-center text-sm flex-shrink-0">
+                        🔒
+                    </div>
+                    <div>
+                        <h3 class="text-xs font-bold text-slate-800 dark:text-white uppercase tracking-wider">Seguridad y Contraseña</h3>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400">Actualiza tu contraseña de acceso para mantener segura tu cuenta.</p>
+                    </div>
+                </div>
+            </div>
+
+            <form id="passwordChangeForm" autocomplete="off" class="space-y-3 mt-3">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">Contraseña Actual</label>
+                    <div class="relative">
+                        <input type="password" id="currentPasswordInput" required
+                            class="app-input w-full px-4 py-2.5 pr-10 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-slate-700 dark:text-slate-300 text-xs focus:border-brand-cyan focus:ring-2 focus:ring-brand-cyan/15 transition"
+                            placeholder="Tu contraseña actual">
+                        <button type="button" class="toggle-password absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs" data-target="currentPasswordInput">👁️</button>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">Nueva Contraseña (mínimo 6 caracteres)</label>
+                    <div class="relative">
+                        <input type="password" id="newPasswordInput" required minlength="6"
+                            class="app-input w-full px-4 py-2.5 pr-10 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-slate-700 dark:text-slate-300 text-xs focus:border-brand-cyan focus:ring-2 focus:ring-brand-cyan/15 transition"
+                            placeholder="Nueva contraseña">
+                        <button type="button" class="toggle-password absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs" data-target="newPasswordInput">👁️</button>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">Confirmar Nueva Contraseña</label>
+                    <div class="relative">
+                        <input type="password" id="confirmPasswordInput" required minlength="6"
+                            class="app-input w-full px-4 py-2.5 pr-10 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-slate-700 dark:text-slate-300 text-xs focus:border-brand-cyan focus:ring-2 focus:ring-brand-cyan/15 transition"
+                            placeholder="Repite la nueva contraseña">
+                        <button type="button" class="toggle-password absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs" data-target="confirmPasswordInput">👁️</button>
+                    </div>
+                </div>
+
+                <button type="submit" id="btnUpdatePassword"
+                    class="w-full py-2.5 bg-slate-800 hover:bg-slate-900 dark:bg-white/10 dark:hover:bg-white/20 text-white font-semibold text-xs rounded-xl transition shadow-sm flex items-center justify-center gap-1.5 mt-2">
+                    <i class="fas fa-key text-xs"></i> Actualizar Contraseña
+                </button>
+            </form>
+        </div>
+
         <!-- ====== NOTIFICACIONES PWA (F-07) ====== -->
         <div class="mt-6 pt-5 border-t border-slate-200 dark:border-white/10" id="notificationSettingsCard">
             <div class="flex items-start justify-between gap-3 mb-2">

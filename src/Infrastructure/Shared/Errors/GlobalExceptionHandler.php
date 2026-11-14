@@ -25,6 +25,7 @@ use InvalidArgumentException;
  */
 final class GlobalExceptionHandler
 {
+    public static bool $stopExecution = true;
     // â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬
     //  REGISTRO DE HANDLERS GLOBALES
     // â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬
@@ -198,9 +199,9 @@ final class GlobalExceptionHandler
         string $detail,
         string $instance,
         array  $extraData = []
-    ): never {
-        // Limpiar cualquier salida previa en el buffer para no corromper el JSON.
-        if (ob_get_level() > 0) {
+    ): void {
+        // Limpiar cualquier salida previa en el buffer para no corromper el JSON sólo en producción/no-testing.
+        if (self::$stopExecution && ob_get_level() > 0 && !defined('PHPUNIT_COMPOSER_INSTALL')) {
             ob_end_clean();
         }
 
@@ -223,7 +224,10 @@ final class GlobalExceptionHandler
         $payload['debug'] = $extraData; // Incluir siempre la información de depuración por ahora.
 
         echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
-        exit;
+
+        if (self::$stopExecution && !defined('PHPUNIT_COMPOSER_INSTALL')) {
+            exit;
+        }
     }
 
     // â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬

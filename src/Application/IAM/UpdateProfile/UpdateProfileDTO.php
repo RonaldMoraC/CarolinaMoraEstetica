@@ -17,6 +17,7 @@ final readonly class UpdateProfileDTO
         public ?string $email = null,
         public ?string $password = null,
         public ?string $medicalNotesAllergies = null,
-        public ?string $preferences = null
+        public ?string $preferences = null,
+        public ?string $currentPassword = null
     ) {}
 }
