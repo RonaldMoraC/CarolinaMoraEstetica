@@ -157,17 +157,22 @@ $extraJS = $extraJS ?? '';
     <!-- ====== BOTTOM NAVIGATION BAR ====== -->
     <nav class="fixed bottom-0 left-0 right-0 z-50 bg-white dark:bg-brand-pureBlack border-t border-slate-200 dark:border-white/10 shadow-lg app-bottom-nav">
         <div class="max-w-2xl mx-auto flex justify-around py-2">
-            <button class="nav-item <?= ($activeSection === 'Catalog') ? 'active' : '' ?> flex flex-col items-center gap-1 px-4 py-1" data-section="Catalog">
+            <button class="nav-item <?= ($activeSection === 'Catalog') ? 'active' : '' ?> flex flex-col items-center gap-1 px-3 py-1" data-section="Catalog">
                 <span class="nav-icon text-2xl transition-transform">✨</span>
                 <span class="nav-label text-xs font-medium text-slate-500 dark:text-slate-400 transition-colors">Servicios</span>
                 <span class="nav-dot w-1 h-1 rounded-full bg-brand-cyan opacity-0 transition-opacity"></span>
             </button>
-            <button class="nav-item <?= ($activeSection === 'Citas') ? 'active' : '' ?> flex flex-col items-center gap-1 px-4 py-1" data-section="Citas">
+            <button class="nav-item <?= ($activeSection === 'Citas') ? 'active' : '' ?> flex flex-col items-center gap-1 px-3 py-1" data-section="Citas">
                 <span class="nav-icon text-2xl transition-transform">📅</span>
                 <span class="nav-label text-xs font-medium text-slate-500 dark:text-slate-400 transition-colors">Mis Citas</span>
                 <span class="nav-dot w-1 h-1 rounded-full bg-brand-cyan opacity-0 transition-opacity"></span>
             </button>
-            <button class="nav-item <?= ($activeSection === 'Perfil') ? 'active' : '' ?> flex flex-col items-center gap-1 px-4 py-1" data-section="Perfil">
+            <button class="nav-item <?= ($activeSection === 'Pagos') ? 'active' : '' ?> flex flex-col items-center gap-1 px-3 py-1" data-section="Pagos">
+                <span class="nav-icon text-2xl transition-transform">💳</span>
+                <span class="nav-label text-xs font-medium text-slate-500 dark:text-slate-400 transition-colors">Pagos</span>
+                <span class="nav-dot w-1 h-1 rounded-full bg-brand-cyan opacity-0 transition-opacity"></span>
+            </button>
+            <button class="nav-item <?= ($activeSection === 'Perfil') ? 'active' : '' ?> flex flex-col items-center gap-1 px-3 py-1" data-section="Perfil">
                 <span class="nav-icon text-2xl transition-transform">👤</span>
                 <span class="nav-label text-xs font-medium text-slate-500 dark:text-slate-400 transition-colors">Perfil</span>
                 <span class="nav-dot w-1 h-1 rounded-full bg-brand-cyan opacity-0 transition-opacity"></span>

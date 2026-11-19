@@ -44,7 +44,7 @@ final class ProductSaleService
 
         try {
             // 1. Obtener stock actual con bloqueo pesimista (SELECT ... FOR UPDATE)
-            $stmt = $this->pdo->prepare("SELECT product_id, current_stock, name FROM product WHERE product_id = ? FOR UPDATE");
+            $stmt = $this->pdo->prepare("SELECT id, current_stock, name FROM product WHERE id = ? FOR UPDATE");
             $stmt->execute([$productId]);
             $product = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -69,21 +69,21 @@ final class ProductSaleService
             $nuevoStock = $stockActual - $cantidadSolicitada;
 
             // 3. Actualizar el stock del producto
-            $updateStmt = $this->pdo->prepare("UPDATE product SET current_stock = ?, updated_at = NOW() WHERE product_id = ?");
+            $updateStmt = $this->pdo->prepare("UPDATE product SET current_stock = ?, updated_at = NOW() WHERE id = ?");
             $updateStmt->execute([$nuevoStock, $productId]);
 
             // 4. Registrar movimiento de inventario (salida por venta)
             $movStmt = $this->pdo->prepare(
-                "INSERT INTO inventory_movement (product_id, user_id, movement_type, quantity, reason, created_at)
-                 VALUES (?, ?, 'SALIDA_VENTA', ?, 'Venta de producto validada por servicio', NOW())"
+                "INSERT INTO inventory_movement (product_id, movement_type, quantity, reason)
+                 VALUES (?, 'SALIDA_VENTA', ?, 'Venta de producto validada por servicio')"
             );
-            $movStmt->execute([$productId, $userId, $cantidadSolicitada]);
+            $movStmt->execute([$productId, $cantidadSolicitada]);
 
             // 5. Registrar en auditoría forense (system_audit_log)
-            $this->auditLogRepository->log(
-                userId: $userId,
-                action: 'SELL_PRODUCT',
-                entity: 'product',
+            $this->auditLogRepository->insert(
+                actorId: $userId,
+                action: 'UPDATE',
+                entityType: 'product',
                 entityId: (string) $productId,
                 oldValues: ['current_stock' => $stockActual],
                 newValues: ['current_stock' => $nuevoStock, 'sold_quantity' => $cantidadSolicitada]

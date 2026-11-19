@@ -41,6 +41,37 @@ ob_start();
     </div>
 </div>
 
+<!-- ────── SECTION: MIS PAGOS (F-10) ────── -->
+<div id="sectionPagos" class="section-view <?= ($activeSection === 'Pagos') ? 'visible' : 'hidden' ?>" data-section="Pagos">
+    <!-- Header de sección -->
+    <div class="flex items-center justify-between mb-4">
+        <div>
+            <h2 class="text-lg font-bold text-slate-900 dark:text-white">Mis Pagos</h2>
+            <p class="text-xs text-slate-400 dark:text-slate-500">Historial y comprobantes de tus servicios</p>
+        </div>
+        <div id="pagosSummaryBadge" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-600 dark:bg-emerald-950/30 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/40">
+            <span>💳</span>
+            <span id="pagosTotalCount">0 pagos</span>
+        </div>
+    </div>
+
+    <!-- Pagos container -->
+    <div class="flex flex-col gap-3" id="pagosContainer">
+        <!-- Spinner e items inyectados por PagosView en app-client.js -->
+    </div>
+
+    <!-- Paginación -->
+    <div id="pagosPagination" class="flex items-center justify-between mt-5 pt-3 border-t border-slate-100 dark:border-white/5 text-xs text-slate-500 hidden">
+        <button id="pagosPrevBtn" class="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed transition font-medium">
+            ← Anterior
+        </button>
+        <span id="pagosPageInfo" class="font-medium">Página 1 de 1</span>
+        <button id="pagosNextBtn" class="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed transition font-medium">
+            Siguiente →
+        </button>
+    </div>
+</div>
+
 <!-- ────── SECTION: MI PERFIL ────── -->
 <div id="sectionPerfil" class="section-view <?= ($activeSection === 'Perfil') ? 'visible' : 'hidden' ?>" data-section="Perfil">
     <div class="bg-white dark:bg-white/5 rounded-2xl shadow-sm border border-slate-200 dark:border-white/10 p-6">

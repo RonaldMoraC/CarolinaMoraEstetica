@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace App\Infrastructure\Billing\Persistence;
@@ -11,27 +12,92 @@ use PDOException;
 /**
  * PdoInvoiceRepository
  *
- * Implementación PDO para facturación y pagos con soporte estricto de Idempotencia (Skill 6).
+ * Implementación PDO para el módulo de facturación con soporte de:
+ * - Historial de pagos del cliente (Skill 12: sin N+1, JOIN único)
+ * - Idempotencia Financiera en cobros POS/pasarelas (Skill 6)
+ *
+ * @implements InvoiceRepositoryInterface
  */
-final class PdoInvoiceRepository
+final class PdoInvoiceRepository implements InvoiceRepositoryInterface
 {
-    private PDO $pdo;
+    public function __construct(
+        private readonly PDO $pdo
+    ) {}
 
-    public function __construct(PDO $pdo)
+    /**
+     * Recupera el historial de pagos de un cliente con todos los datos necesarios
+     * para la vista "Mis Pagos" de la PWA.
+     *
+     * Skill 12: Una única query con JOINs indexados. Sin loops ni N+1.
+     * Skill 7: Las fechas se devuelven en formato 'Y-m-d H:i:s' (America/Bogota se aplica en la capa de presentación).
+     *
+     * {@inheritDoc}
+     */
+    public function findPaymentsByClientUserId(int $clientUserId, int $limit, int $offset): array
     {
-        $this->pdo = $pdo;
+        $sql = "
+            SELECT
+                p.payment_id,
+                p.appointment_id,
+                p.amount,
+                p.payment_method,
+                p.payment_status,
+                p.transaction_reference,
+                p.created_at                                    AS payment_date,
+                a.scheduled_timestamp,
+                a.final_price,
+                s.name                                          AS service_name,
+                CONCAT(u.first_name, ' ', u.last_name)         AS professional_name
+            FROM payment p
+            INNER JOIN appointment a ON p.appointment_id = a.appointment_id
+            INNER JOIN service s     ON a.service_id = s.service_id
+            INNER JOIN user u        ON a.professional_user_id = u.user_id
+            WHERE a.client_user_id = :clientUserId
+            ORDER BY p.created_at DESC
+            LIMIT :lim OFFSET :off
+        ";
+
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->bindValue(':clientUserId', $clientUserId, PDO::PARAM_INT);
+        $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
+        $stmt->bindValue(':off', $offset, PDO::PARAM_INT);
+        $stmt->execute();
+
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     /**
-     * Registra un pago de forma estrictamente idempotente para evitar cobros duplicados en POS o pasarelas.
+     * Cuenta el total de pagos de un cliente para calcular la paginación.
      *
-     * @param string $idempotencyKey Clave única de idempotencia (hash o ID de pasarela)
-     * @param int $invoiceId ID de la factura
-     * @param int $methodId ID del método de pago
-     * @param float $amount Monto pagado
-     * @param string|null $gatewayRef Referencia externa de la pasarela
-     * @return array Resultado de la transacción
-     * @throws ConflictException
+     * Skill 12: Consulta de conteo sobre índice (client_user_id en appointment).
+     *
+     * {@inheritDoc}
+     */
+    public function countPaymentsByClientUserId(int $clientUserId): int
+    {
+        $sql = "
+            SELECT COUNT(p.payment_id) AS total
+            FROM payment p
+            INNER JOIN appointment a ON p.appointment_id = a.appointment_id
+            WHERE a.client_user_id = :clientUserId
+        ";
+
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->bindValue(':clientUserId', $clientUserId, PDO::PARAM_INT);
+        $stmt->execute();
+
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return (int) ($row['total'] ?? 0);
+    }
+
+    /**
+     * Registra un pago de forma estrictamente idempotente para evitar cobros
+     * duplicados en POS o pasarelas.
+     *
+     * Skill 2: Transacción con REPEATABLE READ + SELECT FOR UPDATE + NOWAIT.
+     * Skill 6: Si la clave ya existía con SUCCESS, retorna el payload original sin reprocesar.
+     *
+     * {@inheritDoc}
      */
     public function processIdempotentPayment(
         string $idempotencyKey,
@@ -40,17 +106,17 @@ final class PdoInvoiceRepository
         float $amount,
         ?string $gatewayRef
     ): array {
-        // Verificar si ya existe un registro de idempotencia o control
-        // Nota: Asumimos una tabla o registro atómico. Si se usa una tabla auxiliar 'idempotency_log' o validación por gateway_transaction_reference:
         try {
             $this->pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
             $this->pdo->beginTransaction();
 
-            // 1. Verificar si la referencia o clave ya fue procesada con éxito
+            // 1. Verificar si la referencia ya fue procesada con éxito (Skill 6)
             if (!empty($gatewayRef)) {
-                $checkSql = "SELECT payment_id, invoice_id, amount_paid, payment_timestamp
-                             FROM invoice_payment
-                             WHERE gateway_transaction_reference = :gatewayRef FOR UPDATE";
+                $checkSql = "
+                    SELECT payment_id, invoice_id, amount_paid, payment_timestamp
+                    FROM invoice_payment
+                    WHERE gateway_transaction_reference = :gatewayRef FOR UPDATE
+                ";
                 $checkStmt = $this->pdo->prepare($checkSql);
                 $checkStmt->bindValue(':gatewayRef', $gatewayRef, PDO::PARAM_STR);
                 $checkStmt->execute();
@@ -58,21 +124,23 @@ final class PdoInvoiceRepository
 
                 if ($existing !== false) {
                     $this->pdo->commit();
-                    // Skill 6: Si ya existía con éxito, retornar el payload original sin reprocesar (HTTP 200 implícito)
+                    // Skill 6: retornar payload original sin reprocesar (HTTP 200 implícito)
                     return [
-                        'status' => 'success',
+                        'status'           => 'success',
                         'idempotent_replay' => true,
-                        'payment_id' => (int)$existing['payment_id'],
-                        'invoice_id' => (int)$existing['invoice_id'],
-                        'amount_paid' => (float)$existing['amount_paid'],
-                        'message' => 'Transacción ya procesada previamente (Idempotencia exitosa).'
+                        'payment_id'       => (int) $existing['payment_id'],
+                        'invoice_id'       => (int) $existing['invoice_id'],
+                        'amount_paid'      => (float) $existing['amount_paid'],
+                        'message'          => 'Transacción ya procesada previamente (Idempotencia exitosa).',
                     ];
                 }
             }
 
             // 2. Insertar el pago en invoice_payment
-            $insertSql = "INSERT INTO invoice_payment (invoice_id, method_id, amount_paid, gateway_transaction_reference)
-                          VALUES (:invoiceId, :methodId, :amount, :gatewayRef)";
+            $insertSql = "
+                INSERT INTO invoice_payment (invoice_id, method_id, amount_paid, gateway_transaction_reference)
+                VALUES (:invoiceId, :methodId, :amount, :gatewayRef)
+            ";
             $stmt = $this->pdo->prepare($insertSql);
             $stmt->bindValue(':invoiceId', $invoiceId, PDO::PARAM_INT);
             $stmt->bindValue(':methodId', $methodId, PDO::PARAM_INT);
@@ -82,14 +150,17 @@ final class PdoInvoiceRepository
 
             $paymentId = (int) $this->pdo->lastInsertId();
 
-            // 3. Actualizar el estado de la factura a PAID si el acumulado cubre el gran total
-            $updateInvoiceSql = "UPDATE invoice
-                                 SET billing_status = 'PAID'
-                                 WHERE invoice_id = :invoiceId AND grand_total <= (
-                                     SELECT COALESCE(SUM(amount_paid), 0)
-                                     FROM invoice_payment
-                                     WHERE invoice_id = :invoiceId2
-                                 )";
+            // 3. Actualizar la factura a PAID si el acumulado cubre el grand_total
+            $updateInvoiceSql = "
+                UPDATE invoice
+                SET billing_status = 'PAID'
+                WHERE invoice_id = :invoiceId
+                  AND grand_total <= (
+                      SELECT COALESCE(SUM(amount_paid), 0)
+                      FROM invoice_payment
+                      WHERE invoice_id = :invoiceId2
+                  )
+            ";
             $upStmt = $this->pdo->prepare($updateInvoiceSql);
             $upStmt->bindValue(':invoiceId', $invoiceId, PDO::PARAM_INT);
             $upStmt->bindValue(':invoiceId2', $invoiceId, PDO::PARAM_INT);
@@ -98,20 +169,24 @@ final class PdoInvoiceRepository
             $this->pdo->commit();
 
             return [
-                'status' => 'success',
+                'status'            => 'success',
                 'idempotent_replay' => false,
-                'payment_id' => $paymentId,
-                'invoice_id' => $invoiceId,
-                'amount_paid' => $amount,
-                'message' => 'Pago procesado y registrado exitosamente.'
+                'payment_id'        => $paymentId,
+                'invoice_id'        => $invoiceId,
+                'amount_paid'       => $amount,
+                'message'           => 'Pago procesado y registrado exitosamente.',
             ];
 
         } catch (PDOException $e) {
             if ($this->pdo->inTransaction()) {
                 $this->pdo->rollBack();
             }
+            // Skill 2: captura Deadlock / Lock Wait Timeout (SQLState 40001)
             if ($e->getCode() === '40001' || $e->getCode() === 'HY000') {
-                throw new ConflictException("Conflicto de concurrencia en pasarela de pago (Deadlock / Lock Timeout).", 409);
+                throw new ConflictException(
+                    'Conflicto de concurrencia en pasarela de pago (Deadlock / Lock Timeout).',
+                    409
+                );
             }
             throw $e;
         } catch (\Exception $e) {

@@ -2429,27 +2429,345 @@ class ProfileView {
 }
 
 /* ============================================================
+   8.5. PAGOS VIEW (Historial de Pagos y Comprobantes - F-10)
+   ============================================================ */
+class PagosView {
+    constructor(api, store, alerts) {
+        this.api = api;
+        this.store = store;
+        this.alerts = alerts;
+        this.currentPage = 1;
+        this.perPage = 10;
+        this.totalPages = 1;
+        this.totalPayments = 0;
+        this.pagosLoaded = false;
+
+        this.container = document.getElementById('pagosContainer');
+        this.pagination = document.getElementById('pagosPagination');
+        this.prevBtn = document.getElementById('pagosPrevBtn');
+        this.nextBtn = document.getElementById('pagosNextBtn');
+        this.pageInfo = document.getElementById('pagosPageInfo');
+        this.totalCountBadge = document.getElementById('pagosTotalCount');
+        this.summaryBadge = document.getElementById('pagosSummaryBadge');
+
+        this.initEvents();
+    }
+
+    initEvents() {
+        if (this.prevBtn) {
+            this.prevBtn.addEventListener('click', () => {
+                if (this.currentPage > 1) {
+                    this.load(this.currentPage - 1);
+                }
+            });
+        }
+        if (this.nextBtn) {
+            this.nextBtn.addEventListener('click', () => {
+                if (this.currentPage < this.totalPages) {
+                    this.load(this.currentPage + 1);
+                }
+            });
+        }
+    }
+
+    async load(page = 1) {
+        if (!this.container) return;
+        this.currentPage = page;
+
+        // Render loading spinner
+        this.container.innerHTML = `
+            <div class="flex flex-col items-center justify-center py-12 text-slate-400">
+                <div class="w-8 h-8 border-3 border-brand-cyan border-t-transparent rounded-full animate-spin mb-3"></div>
+                <p class="text-xs font-medium">Cargando tus comprobantes de pago...</p>
+            </div>
+        `;
+
+        try {
+            const res = await this.api.get(`/app/payments?page=${page}&per_page=${this.perPage}`);
+            if (res && (res.success || Array.isArray(res.data))) {
+                const payments = Array.isArray(res.data) ? res.data : [];
+                const meta = res.meta || { total: payments.length, page: page, per_page: this.perPage, total_pages: 1 };
+                
+                // Guardar en caché offline (Skill 8)
+                try {
+                    localStorage.setItem('cme_pagos_cache', JSON.stringify({
+                        timestamp: Date.now(),
+                        payments: payments,
+                        meta: meta
+                    }));
+                } catch (e) {
+                    // Ignorar error de cuota de storage
+                }
+
+                this.render(payments, meta);
+                this.pagosLoaded = true;
+            } else {
+                throw new Error(res.message || 'No se pudo obtener el historial de pagos');
+            }
+        } catch (error) {
+            // Intentar cargar desde caché offline (Skill 8)
+            const cached = this.loadFromCache();
+            if (cached && cached.payments && cached.payments.length > 0) {
+                this.alerts.warning('Mostrando historial de pagos guardado localmente (modo sin conexión).');
+                this.render(cached.payments, cached.meta);
+                this.pagosLoaded = true;
+                return;
+            }
+
+            this.renderError(error.message || 'Ocurrió un error al cargar los pagos.');
+        }
+    }
+
+    loadFromCache() {
+        try {
+            const raw = localStorage.getItem('cme_pagos_cache');
+            if (raw) return JSON.parse(raw);
+        } catch (e) {
+            return null;
+        }
+        return null;
+    }
+
+    render(payments, meta) {
+        if (!this.container) return;
+
+        this.totalPages = meta.total_pages || 1;
+        this.totalPayments = meta.total || payments.length;
+
+        // Actualizar badges de conteo
+        if (this.totalCountBadge) {
+            this.totalCountBadge.textContent = `${this.totalPayments} ${this.totalPayments === 1 ? 'pago' : 'pagos'}`;
+        }
+        if (this.summaryBadge) {
+            this.summaryBadge.classList.toggle('hidden', this.totalPayments === 0);
+        }
+
+        // Estado vacío
+        if (payments.length === 0) {
+            this.container.innerHTML = `
+                <div class="text-center py-12 px-4 bg-white dark:bg-white/5 rounded-2xl border border-slate-200 dark:border-white/10 shadow-sm">
+                    <div class="w-16 h-16 rounded-full bg-slate-100 dark:bg-white/10 text-3xl flex items-center justify-center mx-auto mb-3">
+                        💳
+                    </div>
+                    <h3 class="text-sm font-bold text-slate-800 dark:text-white mb-1">Sin pagos registrados</h3>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 max-w-xs mx-auto">
+                        Cuando realices o abones el pago de tus servicios en sucursal o en línea, verás tus facturas y comprobantes aquí.
+                    </p>
+                </div>
+            `;
+            if (this.pagination) this.pagination.classList.add('hidden');
+            return;
+        }
+
+        // Renderizar lista de pagos
+        this.container.innerHTML = '';
+        payments.forEach(p => {
+            const card = document.createElement('div');
+            card.className = 'bg-white dark:bg-white/5 rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-white/10 hover:border-brand-cyan/40 dark:hover:border-brand-cyan/40 transition duration-200';
+
+            const methodConfig = this.getMethodConfig(p.payment_method);
+            const statusConfig = this.getStatusConfig(p.payment_status);
+            const formattedAmount = this.formatCurrency(p.amount);
+            const formattedDate = this.formatDate(p.payment_date || p.scheduled_timestamp);
+
+            card.innerHTML = `
+                <div class="flex items-start justify-between gap-3 mb-2.5">
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5 mb-0.5">
+                            <span class="text-xs">${methodConfig.icon}</span>
+                            <span class="text-[10px] uppercase font-bold tracking-wider text-slate-400">
+                                ${escapeHtml(methodConfig.label)}
+                            </span>
+                        </div>
+                        <h3 class="font-bold text-sm text-slate-900 dark:text-white truncate">
+                            ${escapeHtml(p.service_name || 'Servicio')}
+                        </h3>
+                    </div>
+                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold ${statusConfig.class}">
+                        ${statusConfig.icon} ${escapeHtml(statusConfig.label)}
+                    </span>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2 text-xs py-2 my-1 border-y border-slate-100 dark:border-white/5">
+                    <div>
+                        <p class="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">Monto Pagado</p>
+                        <p class="text-base font-extrabold text-emerald-600 dark:text-emerald-400">
+                            ${escapeHtml(formattedAmount)}
+                        </p>
+                    </div>
+                    <div class="text-right">
+                        <p class="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">Fecha de Pago</p>
+                        <p class="font-medium text-slate-700 dark:text-slate-300">
+                            ${escapeHtml(formattedDate)}
+                        </p>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+                    <div class="flex items-center gap-1.5 truncate">
+                        <i class="fas fa-user-md text-brand-cyan text-xs"></i>
+                        <span class="truncate">${escapeHtml(p.professional_name || 'Especialista asignado')}</span>
+                    </div>
+                    <div class="text-right flex-shrink-0 text-[10px] text-slate-400 font-mono">
+                        Ref: #${escapeHtml(String(p.payment_id).padStart(5, '0'))}
+                    </div>
+                </div>
+
+                ${p.transaction_reference ? `
+                <div class="mt-2 pt-2 border-t border-dashed border-slate-100 dark:border-white/5 text-[10px] text-slate-400 font-mono truncate">
+                    Comprobante Pasarela: <span class="text-slate-600 dark:text-slate-300">${escapeHtml(p.transaction_reference)}</span>
+                </div>
+                ` : ''}
+            `;
+
+            this.container.appendChild(card);
+        });
+
+        // Actualizar paginación
+        if (this.pagination) {
+            if (this.totalPages > 1) {
+                this.pagination.classList.remove('hidden');
+                if (this.pageInfo) {
+                    this.pageInfo.textContent = `Página ${meta.page} de ${this.totalPages}`;
+                }
+                if (this.prevBtn) {
+                    this.prevBtn.disabled = (meta.page <= 1);
+                }
+                if (this.nextBtn) {
+                    this.nextBtn.disabled = (meta.page >= this.totalPages);
+                }
+            } else {
+                this.pagination.classList.add('hidden');
+            }
+        }
+    }
+
+    renderError(message) {
+        if (!this.container) return;
+        this.container.innerHTML = `
+            <div class="text-center py-10 px-4 bg-rose-50/50 dark:bg-rose-950/20 rounded-2xl border border-rose-200/50 dark:border-rose-800/30">
+                <div class="text-2xl mb-2">⚠️</div>
+                <h4 class="text-xs font-bold text-rose-700 dark:text-rose-400 mb-1">Error al consultar pagos</h4>
+                <p class="text-xs text-rose-600/80 dark:text-rose-300 mb-3">${escapeHtml(message)}</p>
+                <button id="pagosRetryBtn" class="px-4 py-1.5 rounded-xl bg-brand-cyan text-white text-xs font-semibold hover:bg-brand-cyanDark transition">
+                    Reintentar
+                </button>
+            </div>
+        `;
+        const retryBtn = document.getElementById('pagosRetryBtn');
+        if (retryBtn) {
+            retryBtn.addEventListener('click', () => this.load(this.currentPage));
+        }
+    }
+
+    getMethodConfig(method) {
+        const m = (method || '').toUpperCase();
+        switch (m) {
+            case 'CASH':
+                return { icon: '💵', label: 'Efectivo en Caja' };
+            case 'CARD':
+                return { icon: '💳', label: 'Tarjeta Débito/Crédito' };
+            case 'TRANSFER':
+                return { icon: '🏦', label: 'Transferencia Bancaria' };
+            case 'ONLINE':
+                return { icon: '🌐', label: 'Pago En Línea' };
+            default:
+                return { icon: '💰', label: m || 'Pago' };
+        }
+    }
+
+    getStatusConfig(status) {
+        const s = (status || '').toUpperCase();
+        switch (s) {
+            case 'SUCCESS':
+            case 'PAID':
+            case 'COMPLETED':
+                return {
+                    icon: '✅',
+                    label: 'Pagado',
+                    class: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/30 dark:text-emerald-400 border border-emerald-200/50 dark:border-emerald-800/30'
+                };
+            case 'PENDING':
+                return {
+                    icon: '⏳',
+                    label: 'Pendiente',
+                    class: 'bg-amber-50 text-amber-600 dark:bg-amber-950/30 dark:text-amber-400 border border-amber-200/50 dark:border-amber-800/30'
+                };
+            case 'REFUNDED':
+                return {
+                    icon: '🔄',
+                    label: 'Reembolsado',
+                    class: 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300 border border-slate-200 dark:border-white/10'
+                };
+            case 'FAILED':
+                return {
+                    icon: '❌',
+                    label: 'Fallido',
+                    class: 'bg-rose-50 text-rose-600 dark:bg-rose-950/30 dark:text-rose-400 border border-rose-200/50 dark:border-rose-800/30'
+                };
+            default:
+                return {
+                    icon: 'ℹ️',
+                    label: s || 'Registrado',
+                    class: 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300'
+                };
+        }
+    }
+
+    formatCurrency(val) {
+        const num = parseFloat(val) || 0;
+        return new Intl.NumberFormat('es-CO', {
+            style: 'currency',
+            currency: 'COP',
+            maximumFractionDigits: 0
+        }).format(num);
+    }
+
+    formatDate(dateStr) {
+        if (!dateStr) return 'Fecha no disponible';
+        try {
+            const parts = dateStr.split(/[- :]/);
+            if (parts.length >= 5) {
+                const year = parts[0];
+                const month = parts[1];
+                const day = parts[2];
+                const hours = parts[3];
+                const minutes = parts[4];
+                return `${day}/${month}/${year} ${hours}:${minutes}`;
+            }
+            return dateStr;
+        } catch (e) {
+            return dateStr;
+        }
+    }
+}
+
+/* ============================================================
    9. APP ROUTER (Section Navigation)
    ============================================================ */
 class AppRouter {
-    constructor(catalogView, citasView, profileView, store) {
+    constructor(catalogView, citasView, pagosView, profileView, store) {
         this.catalogView = catalogView;
         this.citasView = citasView;
+        this.pagosView = pagosView;
         this.profileView = profileView;
         this.store = store;
         this.sections = {
             Catalog: document.getElementById('sectionCatalog'),
             Citas: document.getElementById('sectionCitas'),
+            Pagos: document.getElementById('sectionPagos'),
             Perfil: document.getElementById('sectionPerfil')
         };
-        this.titles = { Catalog: 'Servicios', Citas: 'Mis Citas', Perfil: 'Mi Perfil' };
+        this.titles = { Catalog: 'Servicios', Citas: 'Mis Citas', Pagos: 'Mis Pagos', Perfil: 'Mi Perfil' };
     }
 
     navigate(section) {
         // Hide all sections
         Object.values(this.sections).forEach(s => {
-            s.classList.remove('visible');
-            s.classList.add('hidden');
+            if (s) {
+                s.classList.remove('visible');
+                s.classList.add('hidden');
+            }
         });
 
         // Show target
@@ -2464,7 +2782,7 @@ class AppRouter {
 
         // Update nav
         const navItems = document.querySelectorAll('.nav-item');
-        const sectionIndex = { Catalog: 0, Citas: 1, Perfil: 2 };
+        const sectionIndex = { Catalog: 0, Citas: 1, Pagos: 2, Perfil: 3 };
         navItems.forEach((item, i) => {
             item.classList.toggle('active', i === sectionIndex[section]);
         });
@@ -2472,6 +2790,7 @@ class AppRouter {
         // Lazy-load
         if (section === 'Catalog' && !this.catalogView.catalogLoaded) this.catalogView.load();
         if (section === 'Citas' && !this.citasView.citasLoaded) this.citasView.load();
+        if (section === 'Pagos' && (!this.pagosView.pagosLoaded || this.pagosView.currentPage === 1)) this.pagosView.load(1);
         if (section === 'Perfil' && !this.profileView.profileLoaded) this.profileView.load();
 
         this.store.setState({ activeSection: section });
@@ -2749,7 +3068,7 @@ class NotificationManager {
    12. APP INITIALIZER (Singleton)
    ============================================================ */
 const AppClient = (() => {
-    let api, store, alerts, modal, catalogView, citasView, profileView, router, offline, notificationManager;
+    let api, store, alerts, modal, catalogView, citasView, pagosView, profileView, router, offline, notificationManager;
 
     return {
         init() {
@@ -2760,13 +3079,15 @@ const AppClient = (() => {
 
             catalogView = new CatalogView(api, store, alerts, modal);
             citasView = new CitasView(api, store, alerts, modal);
+            pagosView = new PagosView(api, store, alerts);
             profileView = new ProfileView(api, store, alerts);
-            router = new AppRouter(catalogView, citasView, profileView, store);
+            router = new AppRouter(catalogView, citasView, pagosView, profileView, store);
             offline = new OfflineIndicator();
             notificationManager = new NotificationManager(api, alerts);
 
             AppClient.catalogView = catalogView;
             AppClient.citasView = citasView;
+            AppClient.pagosView = pagosView;
             AppClient.profileView = profileView;
             AppClient.notificationManager = notificationManager;
 
@@ -2844,6 +3165,7 @@ const AppClient = (() => {
         getRouter() { return router; },
         catalogView: null,
         citasView: null,
+        pagosView: null,
         profileView: null
     };
 })();

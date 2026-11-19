@@ -34,10 +34,16 @@
 <script>
     // Lógica de Rutas y Seguridad
     (function() {
-        const pathSegments = window.location.pathname.split('/');
-        const publicIndex = pathSegments.indexOf('public');
-        const baseUrl = publicIndex !== -1 ? pathSegments.slice(0, publicIndex + 1).join('/') : '';
-        window.fullBaseUrl = (baseUrl.startsWith('/') ? '' : '/') + baseUrl;
+        const currentPath = window.location.pathname;
+        const publicIdx = currentPath.indexOf('/public');
+        const adminIdx = currentPath.indexOf('/admin');
+        const appIdx = currentPath.indexOf('/app');
+        let cutIdx = currentPath.length;
+        if (publicIdx !== -1 && publicIdx < cutIdx) cutIdx = publicIdx;
+        if (adminIdx !== -1 && adminIdx < cutIdx) cutIdx = adminIdx;
+        if (appIdx !== -1 && appIdx < cutIdx) cutIdx = appIdx;
+        const projectRoot = cutIdx > 0 ? currentPath.substring(0, cutIdx) : '';
+        window.fullBaseUrl = projectRoot;
 
         const token = localStorage.getItem('auth_token');
         const role = (localStorage.getItem('user_role') || '').toUpperCase().trim();

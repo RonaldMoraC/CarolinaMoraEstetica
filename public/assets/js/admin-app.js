@@ -500,7 +500,13 @@ const AdminApp = (() => {
 
             if (!token || !staffRoles.includes(role)) {
                 console.warn('[AdminApp] Sin autenticación válida, redirigiendo al login...');
-                const projectRoot = window.location.pathname.split('/public/')[0] || window.location.pathname.split('/admin/')[0] || '';
+                const currentPath = window.location.pathname;
+                const publicIdx = currentPath.indexOf('/public');
+                const adminIdx = currentPath.indexOf('/admin');
+                let cutIdx = currentPath.length;
+                if (publicIdx !== -1 && publicIdx < cutIdx) cutIdx = publicIdx;
+                if (adminIdx !== -1 && adminIdx < cutIdx) cutIdx = adminIdx;
+                const projectRoot = cutIdx > 0 ? currentPath.substring(0, cutIdx) : '';
                 window.location.href = projectRoot + '/login';
             }
         },

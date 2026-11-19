@@ -200,8 +200,8 @@ final class CreateAppointmentUseCaseTest extends TestCase
             $pdo
         );
 
-        // 2026-11-15 es domingo
-        $dto = new CreateAppointmentDTO(7, 1, 10, 1, '2026-11-15', '10:00');
+        // 2030-09-01 es domingo
+        $dto = new CreateAppointmentDTO(7, 1, 10, 1, '2030-09-01', '10:00');
 
         $this->expectException(\DomainException::class);
         $this->expectExceptionMessageMatches('/domingo/i');
@@ -257,8 +257,8 @@ final class CreateAppointmentUseCaseTest extends TestCase
             $pdo
         );
 
-        // 2026-11-16 es festivo (Cartagena), usemos 2026-11-17 (martes hábil) a las 05:00 AM
-        $dto = new CreateAppointmentDTO(7, 1, 10, 1, '2026-11-17', '05:00');
+        // 2030-09-03 (martes hábil) a las 05:00 AM
+        $dto = new CreateAppointmentDTO(7, 1, 10, 1, '2030-09-03', '05:00');
 
         $this->expectException(\DomainException::class);
         $this->expectExceptionMessageMatches('/fuera de la jornada/i');
@@ -289,8 +289,8 @@ final class CreateAppointmentUseCaseTest extends TestCase
             $pdo
         );
 
-        // 2026-11-17 (martes hábil) a las 13:00 (almuerzo)
-        $dto = new CreateAppointmentDTO(7, 1, 10, 1, '2026-11-17', '13:00');
+        // 2030-09-03 (martes hábil) a las 13:00 (almuerzo)
+        $dto = new CreateAppointmentDTO(7, 1, 10, 1, '2030-09-03', '13:00');
 
         $this->expectException(\DomainException::class);
         $this->expectExceptionMessageMatches('/almuerzo/i');

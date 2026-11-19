@@ -33,6 +33,7 @@ use App\Infrastructure\Staffing\Http\GetSlotsController;
 use App\Infrastructure\Staffing\Http\SaveScheduleController;
 use App\Infrastructure\Staffing\Http\ScheduleExceptionController;
 use App\Infrastructure\Inventory\Http\InventarioController;
+use App\Infrastructure\Billing\Http\GetClientPaymentsController;
 use App\Infrastructure\Shared\Errors\GlobalExceptionHandler;
 
 /** @var Router $router */
@@ -139,6 +140,8 @@ $router->group('/api/v1/auth', function(Router $r) {
 // Rutas Protegidas para Clientes (/app/*)
 $router->group('/api/v1/app', function(Router $r) {
     $r->get('/appointments', [GetClientAppointmentsController::class, 'handle']);
+    // F-10: Historial de pagos del cliente autenticado
+    $r->get('/payments', [GetClientPaymentsController::class, 'handle']);
 }, [AuthMiddleware::class]);
 
 // Rutas Protegidas para Booking (citas accesibles por clientes, admin y recepción)

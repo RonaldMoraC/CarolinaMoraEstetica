@@ -1,9 +1,50 @@
 <?php
+
 declare(strict_types=1);
 
 namespace App\Domain\Billing\Repositories;
 
 interface InvoiceRepositoryInterface
 {
-    // TODO: implementar
+    /**
+     * Recupera el historial de pagos de un cliente específico.
+     *
+     * Realiza un JOIN entre payment → appointment → service → user para obtener
+     * todos los datos necesarios para el historial del cliente en una sola consulta.
+     *
+     * @param int $clientUserId ID del usuario cliente autenticado
+     * @param int $limit        Número máximo de registros por página
+     * @param int $offset       Desplazamiento para paginación
+     * @return array<int, array<string, mixed>> Lista de pagos con datos enriquecidos
+     */
+    public function findPaymentsByClientUserId(int $clientUserId, int $limit, int $offset): array;
+
+    /**
+     * Cuenta el total de pagos de un cliente para calcular la paginación.
+     *
+     * @param int $clientUserId ID del usuario cliente autenticado
+     * @return int Total de registros de pago del cliente
+     */
+    public function countPaymentsByClientUserId(int $clientUserId): int;
+
+    /**
+     * Registra un pago de forma estrictamente idempotente.
+     *
+     * Implementa el patrón Skill 6 (Idempotencia Financiera) para evitar cobros
+     * duplicados originados por reintentos de pasarelas o dobles clics.
+     *
+     * @param string      $idempotencyKey Clave única de idempotencia
+     * @param int         $invoiceId      ID de la factura asociada
+     * @param int         $methodId       ID del método de pago
+     * @param float       $amount         Monto pagado
+     * @param string|null $gatewayRef     Referencia externa de la pasarela
+     * @return array Resultado de la transacción con flag idempotent_replay
+     */
+    public function processIdempotentPayment(
+        string $idempotencyKey,
+        int $invoiceId,
+        int $methodId,
+        float $amount,
+        ?string $gatewayRef
+    ): array;
 }

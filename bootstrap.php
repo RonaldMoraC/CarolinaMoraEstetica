@@ -627,6 +627,17 @@ $lazyContainer = new class($logFilePath, $isProduction) {
                     $this->get(\App\Application\Billing\CashRegister\CloseCashRegisterUseCase::class)
                 ),
 
+            // ── F-10: Historial de Pagos del Cliente ─────────────────────
+            \App\Application\Billing\GetPaymentHistory\GetClientPaymentHistoryUseCase::class =>
+                new \App\Application\Billing\GetPaymentHistory\GetClientPaymentHistoryUseCase(
+                    $this->get(\App\Infrastructure\Billing\Persistence\PdoInvoiceRepository::class)
+                ),
+
+            \App\Infrastructure\Billing\Http\GetClientPaymentsController::class =>
+                new \App\Infrastructure\Billing\Http\GetClientPaymentsController(
+                    $this->get(\App\Application\Billing\GetPaymentHistory\GetClientPaymentHistoryUseCase::class)
+                ),
+
             \App\Infrastructure\Inventory\Http\InventarioController::class =>
                 new \App\Infrastructure\Inventory\Http\InventarioController(
                     $this->getPdo(),
