@@ -611,7 +611,16 @@ class CatalogView {
 
             const priceSpan = document.createElement('span');
             priceSpan.className = 'text-xs text-brand-gold font-bold';
-            priceSpan.textContent = '$' + price;
+
+            // F-11: Descuento de cliente frecuente
+            const loyaltyDiscount = (window.AppClient && window.AppClient.loyaltyManager) ? window.AppClient.loyaltyManager.getDiscountPercentage() : 0;
+            if (loyaltyDiscount > 0) {
+                const numP = parseFloat(String(price).replace(/[^0-9.]/g, '')) || 0;
+                const finalP = Math.round(numP * (1 - loyaltyDiscount / 100));
+                priceSpan.innerHTML = `<span class="line-through text-slate-400 font-normal mr-1 text-[11px]">$${escapeHtml(String(price))}</span><span class="text-emerald-600 dark:text-emerald-400 font-extrabold">$${finalP.toLocaleString('es-CO')}</span> <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">VIP -${loyaltyDiscount}%</span>`;
+            } else {
+                priceSpan.textContent = '$' + price;
+            }
 
             const durationBadge = document.createElement('span');
             durationBadge.className = 'inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-white/10 px-2 py-0.5 rounded-md';
@@ -725,11 +734,25 @@ class CatalogView {
                     </div>
                 </div>
 
-                <!-- Precio + Duración destacados -->
+                <!-- Precio + Duración destacados (F-11) -->
                 <div class="flex items-center justify-between mb-4 px-1">
                     <div>
                         <p class="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Precio</p>
-                        <p class="text-xl font-extrabold text-brand-gold leading-tight">${escapeHtml(priceReal)}</p>
+                        ${(() => {
+                            const loyaltyDiscount = (window.AppClient && window.AppClient.loyaltyManager) ? window.AppClient.loyaltyManager.getDiscountPercentage() : 0;
+                            if (loyaltyDiscount > 0) {
+                                const numP = parseFloat(String(price).replace(/[^0-9.]/g, '')) || 0;
+                                const finalP = Math.round(numP * (1 - loyaltyDiscount / 100));
+                                return `
+                                    <div class="flex items-baseline gap-1.5 flex-wrap">
+                                        <span class="text-xs text-slate-400 line-through">${escapeHtml(priceReal)}</span>
+                                        <span class="text-xl font-extrabold text-emerald-500 leading-tight">$${finalP.toLocaleString('es-CO')}</span>
+                                        <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">VIP -${loyaltyDiscount}%</span>
+                                    </div>
+                                `;
+                            }
+                            return `<p class="text-xl font-extrabold text-brand-gold leading-tight">${escapeHtml(priceReal)}</p>`;
+                        })()}
                     </div>
                     <div class="text-right">
                         <p class="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Duración estimada</p>
@@ -953,7 +976,15 @@ class CatalogView {
                     <div class="flex-1 min-w-0">
                         <strong class="text-slate-900 dark:text-white block truncate">${escapeHtml(name)}</strong>
                         <div class="flex items-center gap-2 mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                            <span class="font-bold text-slate-700 dark:text-slate-200">$${escapeHtml(price)}</span>
+                            ${(() => {
+                                const loyaltyDiscount = (window.AppClient && window.AppClient.loyaltyManager) ? window.AppClient.loyaltyManager.getDiscountPercentage() : 0;
+                                if (loyaltyDiscount > 0) {
+                                    const numP = parseFloat(String(price).replace(/[^0-9.]/g, '')) || 0;
+                                    const finalP = Math.round(numP * (1 - loyaltyDiscount / 100));
+                                    return `<span class="line-through text-slate-400 font-normal text-[11px] mr-1">$${escapeHtml(String(price))}</span><span class="font-extrabold text-emerald-600 dark:text-emerald-400">$${finalP.toLocaleString('es-CO')}</span> <span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">VIP -${loyaltyDiscount}%</span>`;
+                                }
+                                return `<span class="font-bold text-slate-700 dark:text-slate-200">$${escapeHtml(String(price))}</span>`;
+                            })()}
                             <span>•</span>
                             <span class="inline-flex items-center gap-1 text-brand-cyan font-semibold">
                                 <i class="far fa-clock"></i> ${escapeHtml(formatDuration(duration))}
@@ -2277,6 +2308,9 @@ class ProfileView {
             if (AppClient.notificationManager) {
                 AppClient.notificationManager.updateUI();
             }
+            if (AppClient.loyaltyManager) {
+                AppClient.loyaltyManager.render();
+            }
         } catch (error) {
             // Fallback to localStorage if API fails
             const name = localStorage.getItem('user_name') || '';
@@ -2298,6 +2332,9 @@ class ProfileView {
             this.profileLoaded = true;
             if (AppClient.notificationManager) {
                 AppClient.notificationManager.updateUI();
+            }
+            if (AppClient.loyaltyManager) {
+                AppClient.loyaltyManager.render();
             }
         }
     }
@@ -3065,10 +3102,266 @@ class NotificationManager {
 }
 
 /* ============================================================
-   12. APP INITIALIZER (Singleton)
+   12. LOYALTY MANAGER (Programa de Fidelidad y Puntos - F-11)
+   ============================================================ */
+class LoyaltyManager {
+    constructor(api, alerts, modal) {
+        this.api = api;
+        this.alerts = alerts;
+        this.modal = modal;
+        this.loyaltyData = null;
+        this.loaded = false;
+
+        this.initEvents();
+    }
+
+    initEvents() {
+        const btnVer = document.getElementById('btnVerBeneficiosLoyalty');
+        if (btnVer) {
+            btnVer.addEventListener('click', () => this.showBenefitsModal());
+        }
+    }
+
+    async init() {
+        // Cargar desde cache inmediatamente para render sin parpadeo (Skill 8)
+        const cached = this.loadFromCache();
+        if (cached) {
+            this.loyaltyData = cached;
+            this.render();
+        }
+
+        // Luego refrescar de la API
+        await this.load();
+    }
+
+    async load() {
+        try {
+            const res = await this.api.get('/app/loyalty');
+            if (res && res.success && res.data) {
+                this.loyaltyData = res.data;
+                this.saveToCache(res.data);
+                this.render();
+                this.loaded = true;
+
+                // Si hay catálogo cargado, refrescar para reflejar descuentos
+                if (AppClient.catalogView && AppClient.catalogView.catalogLoaded) {
+                    const services = AppClient.getStore().getState().services;
+                    if (Array.isArray(services) && services.length > 0) {
+                        AppClient.catalogView.render(services);
+                    }
+                }
+            }
+        } catch (err) {
+            if (!this.loyaltyData) {
+                const cached = this.loadFromCache();
+                if (cached) {
+                    this.loyaltyData = cached;
+                    this.render();
+                    this.loaded = true;
+                }
+            }
+        }
+    }
+
+    getDiscountPercentage() {
+        return this.loyaltyData?.current_tier?.discount_percentage || 0;
+    }
+
+    getCurrentTier() {
+        return this.loyaltyData?.current_tier || null;
+    }
+
+    render() {
+        if (!this.loyaltyData) return;
+
+        const data = this.loyaltyData;
+        const currentTier = data.current_tier || {};
+        const nextTier = data.next_tier;
+
+        // 1. Tarjeta en Perfil
+        const iconEl = document.getElementById('loyaltyTierIcon');
+        const nameEl = document.getElementById('loyaltyTierName');
+        const pointsEl = document.getElementById('loyaltyPointsValue');
+        const visitsEl = document.getElementById('loyaltyVisitsCount');
+        const discountEl = document.getElementById('loyaltyDiscountValue');
+        const progressLabelEl = document.getElementById('loyaltyProgressLabel');
+        const progressPctEl = document.getElementById('loyaltyProgressPct');
+        const progressBarEl = document.getElementById('loyaltyProgressBar');
+        const remainingMsgEl = document.getElementById('loyaltyRemainingMsg');
+        const cardBgEl = document.getElementById('loyaltyCardBackground');
+
+        if (iconEl) iconEl.textContent = currentTier.icon || '🥉';
+        if (nameEl) nameEl.textContent = currentTier.name || 'Nivel Bronce';
+        if (pointsEl) pointsEl.textContent = (data.points || 0).toLocaleString('es-CO') + ' pts';
+        if (visitsEl) visitsEl.textContent = (data.completed_visits || 0) + ((data.completed_visits === 1) ? ' visita' : ' visitas');
+        if (discountEl) discountEl.textContent = (currentTier.discount_percentage || 0) + '% dto.';
+
+        if (nextTier) {
+            if (progressLabelEl) progressLabelEl.textContent = `Próximo objetivo: ${nextTier.name}`;
+            if (progressPctEl) progressPctEl.textContent = `${data.progress_percentage || 0}%`;
+            if (progressBarEl) progressBarEl.style.width = `${Math.min(100, data.progress_percentage || 0)}%`;
+            if (remainingMsgEl) {
+                const rem = data.visits_remaining || 0;
+                remainingMsgEl.textContent = `Te faltan ${rem} ${rem === 1 ? 'visita' : 'visitas'} para ascender a ${nextTier.name} y disfrutar del ${nextTier.discount_percentage}% de descuento.`;
+            }
+        } else {
+            // Máximo nivel alcanzado (Diamante)
+            if (progressLabelEl) progressLabelEl.textContent = '¡Has alcanzado el rango máximo!';
+            if (progressPctEl) progressPctEl.textContent = '100%';
+            if (progressBarEl) progressBarEl.style.width = '100%';
+            if (remainingMsgEl) remainingMsgEl.textContent = 'Eres miembro Diamante. Disfrutas de un 15% de descuento permanente en todos tus tratamientos.';
+        }
+
+        // Actualizar gradiente del fondo de la tarjeta según nivel
+        if (cardBgEl && currentTier.gradient) {
+            cardBgEl.className = `relative overflow-hidden rounded-2xl bg-gradient-to-br ${currentTier.gradient} p-5 text-white shadow-xl border border-white/10 transition-all duration-300`;
+        }
+
+        // 2. Banner en Catálogo
+        const catBanner = document.getElementById('catalogLoyaltyBanner');
+        const catIcon = document.getElementById('catalogLoyaltyIcon');
+        const catTierText = document.getElementById('catalogLoyaltyTierText');
+        const catDescText = document.getElementById('catalogLoyaltyDescText');
+        const catBadge = document.getElementById('catalogLoyaltyBadge');
+
+        if (catBanner) {
+            catBanner.classList.remove('hidden');
+            if (catIcon) catIcon.textContent = currentTier.icon || '🥉';
+            if (currentTier.discount_percentage > 0) {
+                if (catTierText) catTierText.textContent = `¡Eres Cliente ${currentTier.name}!`;
+                if (catDescText) catDescText.textContent = `Tienes un ${currentTier.discount_percentage}% de descuento automático aplicado a todos tus servicios.`;
+                if (catBadge) {
+                    catBadge.textContent = `-${currentTier.discount_percentage}% VIP`;
+                    catBadge.className = 'px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-emerald-400/20 text-emerald-800 dark:text-emerald-300 border border-emerald-400/30 whitespace-nowrap';
+                }
+            } else {
+                if (catTierText) catTierText.textContent = 'Club de Bienestar VIP';
+                if (catDescText) catDescText.textContent = 'Completa tus primeras 3 visitas para desbloquear hasta un 15% de descuento.';
+                if (catBadge) {
+                    catBadge.textContent = `${data.completed_visits || 0}/3 Visitas`;
+                    catBadge.className = 'px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-amber-400/20 text-amber-700 dark:text-amber-300 border border-amber-400/30 whitespace-nowrap';
+                }
+            }
+        }
+    }
+
+    showBenefitsModal() {
+        const tiers = [
+            {
+                id: 'BRONCE',
+                name: 'Nivel Bronce',
+                icon: '🥉',
+                visits: '0 a 2 visitas',
+                discount: '0%',
+                benefits: [
+                    'Acceso a reservas 24/7 en la PWA',
+                    'Recordatorios automáticos de citas',
+                    'Acumulación de 1 punto por cada $1,000 COP'
+                ]
+            },
+            {
+                id: 'PLATA',
+                name: 'Nivel Plata',
+                icon: '🥈',
+                visits: '3 a 5 visitas',
+                discount: '5% DTO',
+                benefits: [
+                    '5% de descuento en todos los servicios',
+                    'Atención y reprogramación preferencial',
+                    'Recomendaciones estéticas personalizadas'
+                ]
+            },
+            {
+                id: 'ORO',
+                name: 'Nivel Oro',
+                icon: '🥇',
+                visits: '6 a 9 visitas',
+                discount: '10% DTO',
+                benefits: [
+                    '10% de descuento automático en catálogo',
+                    'Prioridad máxima en lista de espera ante cancelaciones',
+                    'Acceso anticipado a promociones y nuevos lanzamientos'
+                ]
+            },
+            {
+                id: 'DIAMANTE',
+                name: 'Nivel Diamante',
+                icon: '💎',
+                visits: '10 o más visitas',
+                discount: '15% DTO',
+                benefits: [
+                    '15% de descuento permanente en cualquier tratamiento',
+                    'Obsequio sorpresa en el mes de tu cumpleaños',
+                    'Invitación a experiencias y eventos VIP exclusivos'
+                ]
+            }
+        ];
+
+        const userTierId = this.loyaltyData?.current_tier?.id || 'BRONCE';
+
+        let tiersHtml = '<div class="space-y-3 max-h-[70vh] overflow-y-auto pr-1">';
+        tiers.forEach(t => {
+            const isCurrent = (t.id === userTierId);
+            tiersHtml += `
+                <div class="p-3.5 rounded-xl border ${isCurrent ? 'bg-brand-cyanLight/20 dark:bg-brand-cyan/10 border-brand-cyan ring-2 ring-brand-cyan/20' : 'bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10'} transition">
+                    <div class="flex items-center justify-between mb-2">
+                        <div class="flex items-center gap-2">
+                            <span class="text-2xl">${t.icon}</span>
+                            <div>
+                                <h4 class="font-bold text-xs text-slate-800 dark:text-white flex items-center gap-1.5">
+                                    ${escapeHtml(t.name)}
+                                    ${isCurrent ? '<span class="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-brand-cyan text-white">Tu Nivel Actual</span>' : ''}
+                                </h4>
+                                <span class="text-[10px] text-slate-400 font-medium">${escapeHtml(t.visits)}</span>
+                            </div>
+                        </div>
+                        <span class="px-2.5 py-0.5 rounded-full text-xs font-black ${isCurrent ? 'bg-brand-cyan text-white' : 'bg-slate-200 dark:bg-white/10 text-slate-700 dark:text-slate-300'}">
+                            ${t.discount}
+                        </span>
+                    </div>
+                    <ul class="text-[11px] text-slate-600 dark:text-slate-300 space-y-1 pl-1">
+                        ${t.benefits.map(b => `<li class="flex items-center gap-1.5"><span class="text-brand-cyan text-xs">✔</span> ${escapeHtml(b)}</li>`).join('')}
+                    </ul>
+                </div>
+            `;
+        });
+        tiersHtml += '</div>';
+
+        this.modal.open({
+            title: 'Escala del Club de Bienestar VIP',
+            body: tiersHtml,
+            buttons: [
+                {
+                    label: 'Entendido',
+                    class: 'w-full py-2.5 bg-brand-cyan text-white text-xs font-bold rounded-xl hover:bg-brand-cyanDark transition',
+                    close: true
+                }
+            ]
+        });
+    }
+
+    loadFromCache() {
+        try {
+            const raw = localStorage.getItem('cme_loyalty_cache');
+            if (raw) return JSON.parse(raw);
+        } catch (e) {
+            return null;
+        }
+        return null;
+    }
+
+    saveToCache(data) {
+        try {
+            localStorage.setItem('cme_loyalty_cache', JSON.stringify(data));
+        } catch (e) {}
+    }
+}
+
+/* ============================================================
+   13. APP INITIALIZER (Singleton)
    ============================================================ */
 const AppClient = (() => {
-    let api, store, alerts, modal, catalogView, citasView, pagosView, profileView, router, offline, notificationManager;
+    let api, store, alerts, modal, catalogView, citasView, pagosView, profileView, router, offline, notificationManager, loyaltyManager;
 
     return {
         init() {
@@ -3084,15 +3377,20 @@ const AppClient = (() => {
             router = new AppRouter(catalogView, citasView, pagosView, profileView, store);
             offline = new OfflineIndicator();
             notificationManager = new NotificationManager(api, alerts);
+            loyaltyManager = new LoyaltyManager(api, alerts, modal);
 
             AppClient.catalogView = catalogView;
             AppClient.citasView = citasView;
             AppClient.pagosView = pagosView;
             AppClient.profileView = profileView;
             AppClient.notificationManager = notificationManager;
+            AppClient.loyaltyManager = loyaltyManager;
 
             // Inicializar Service Worker y notificaciones PWA (F-07)
             notificationManager.init();
+
+            // Inicializar Programa de Fidelidad VIP (F-11)
+            loyaltyManager.init();
 
             // Bind bottom nav buttons
             document.querySelectorAll('.nav-item').forEach(btn => {
@@ -3166,7 +3464,8 @@ const AppClient = (() => {
         catalogView: null,
         citasView: null,
         pagosView: null,
-        profileView: null
+        profileView: null,
+        loyaltyManager: null
     };
 })();
 

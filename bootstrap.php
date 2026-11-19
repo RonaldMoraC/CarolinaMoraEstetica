@@ -226,6 +226,9 @@ $lazyContainer = new class($logFilePath, $isProduction) {
             \App\Infrastructure\Billing\Persistence\PdoInvoiceRepository::class =>
                 new \App\Infrastructure\Billing\Persistence\PdoInvoiceRepository($this->getPdo()),
 
+            \App\Infrastructure\Loyalty\Persistence\PdoLoyaltyRepository::class =>
+                new \App\Infrastructure\Loyalty\Persistence\PdoLoyaltyRepository($this->getPdo()),
+
             \App\Infrastructure\Integration\WhatsApp\Persistence\PdoWaNotificationQueueRepository::class =>
                 new \App\Infrastructure\Integration\WhatsApp\Persistence\PdoWaNotificationQueueRepository($this->getPdo()),
 
@@ -638,6 +641,21 @@ $lazyContainer = new class($logFilePath, $isProduction) {
                     $this->get(\App\Application\Billing\GetPaymentHistory\GetClientPaymentHistoryUseCase::class)
                 ),
 
+            // ── F-11: Programa de Fidelidad / Puntos ──────────────────────
+            \App\Domain\Loyalty\LoyaltyPolicy::class =>
+                new \App\Domain\Loyalty\LoyaltyPolicy(),
+
+            \App\Application\Loyalty\GetLoyaltyStatus\GetClientLoyaltyStatusUseCase::class =>
+                new \App\Application\Loyalty\GetLoyaltyStatus\GetClientLoyaltyStatusUseCase(
+                    $this->get(\App\Infrastructure\Loyalty\Persistence\PdoLoyaltyRepository::class),
+                    $this->get(\App\Domain\Loyalty\LoyaltyPolicy::class)
+                ),
+
+            \App\Infrastructure\Loyalty\Http\GetLoyaltyStatusController::class =>
+                new \App\Infrastructure\Loyalty\Http\GetLoyaltyStatusController(
+                    $this->get(\App\Application\Loyalty\GetLoyaltyStatus\GetClientLoyaltyStatusUseCase::class)
+                ),
+
             \App\Infrastructure\Inventory\Http\InventarioController::class =>
                 new \App\Infrastructure\Inventory\Http\InventarioController(
                     $this->getPdo(),
@@ -673,6 +691,9 @@ $lazyContainer = new class($logFilePath, $isProduction) {
 
             \App\Domain\Catalog\Repositories\PromotionRepositoryInterface::class =>
                 $this->get(\App\Infrastructure\Catalog\Persistence\PdoPromotionRepository::class),
+
+            \App\Domain\Loyalty\Repositories\LoyaltyRepositoryInterface::class =>
+                $this->get(\App\Infrastructure\Loyalty\Persistence\PdoLoyaltyRepository::class),
 
             \App\Domain\Catalog\Repositories\BranchRepositoryInterface::class =>
                 $this->get(\App\Infrastructure\Catalog\Persistence\PdoBranchRepository::class),

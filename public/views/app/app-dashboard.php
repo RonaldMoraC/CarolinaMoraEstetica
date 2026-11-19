@@ -9,6 +9,20 @@ ob_start();
 
 <!-- ────── SECTION: CATALOGO DE SERVICIOS ────── -->
 <div id="sectionCatalog" class="section-view <?= ($activeSection === 'Catalog') ? 'visible' : 'hidden' ?>" data-section="Catalog">
+    <!-- Banner VIP Fidelidad (F-11) -->
+    <div id="catalogLoyaltyBanner" class="hidden mb-4 p-3 rounded-xl bg-gradient-to-r from-amber-500/10 via-brand-cyan/10 to-amber-500/10 border border-amber-300/30 dark:border-amber-400/20 text-xs flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+            <span class="text-xl" id="catalogLoyaltyIcon">🥉</span>
+            <div>
+                <span class="font-bold text-slate-800 dark:text-white" id="catalogLoyaltyTierText">Club de Bienestar VIP</span>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400" id="catalogLoyaltyDescText">Descuentos y beneficios por cliente frecuente.</p>
+            </div>
+        </div>
+        <span class="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-amber-400/20 text-amber-700 dark:text-amber-300 border border-amber-400/30 whitespace-nowrap" id="catalogLoyaltyBadge">
+            0% DTO
+        </span>
+    </div>
+
     <!-- Search bar -->
     <div class="flex items-center bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl px-3 mb-4">
         <span class="text-slate-400 text-lg mr-2">🔍</span>
@@ -76,10 +90,64 @@ ob_start();
 <div id="sectionPerfil" class="section-view <?= ($activeSection === 'Perfil') ? 'visible' : 'hidden' ?>" data-section="Perfil">
     <div class="bg-white dark:bg-white/5 rounded-2xl shadow-sm border border-slate-200 dark:border-white/10 p-6">
         <!-- Avatar -->
-        <div class="text-center mb-6">
+        <div class="text-center mb-5">
             <div class="w-20 h-20 rounded-full bg-brand-cyanLight flex items-center justify-center text-4xl mx-auto mb-3">👤</div>
             <h2 id="profileName" class="text-lg font-bold text-slate-900 dark:text-white">Cargando...</h2>
             <p class="text-xs text-slate-400 dark:text-slate-500 font-semibold">Cliente Registrado</p>
+        </div>
+
+        <!-- ====== TARJETA DE FIDELIDAD VIP (F-11) ====== -->
+        <div id="loyaltyCardContainer" class="mb-6">
+            <div class="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-slate-950 p-5 text-white shadow-xl border border-white/10" id="loyaltyCardBackground">
+                <div class="flex items-start justify-between mb-3.5">
+                    <div>
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase bg-white/10 text-brand-cyan border border-white/10" id="loyaltyTierBadge">
+                            <span id="loyaltyTierIcon">🥉</span> <span id="loyaltyTierName">Nivel Bronce</span>
+                        </span>
+                        <h3 class="text-base font-bold mt-1 text-white">
+                            Club de Bienestar VIP
+                        </h3>
+                    </div>
+                    <div class="text-right">
+                        <span class="text-[10px] text-slate-300 uppercase tracking-wider block font-semibold">Puntos</span>
+                        <span class="text-lg font-extrabold text-amber-300 font-mono" id="loyaltyPointsValue">0 pts</span>
+                    </div>
+                </div>
+
+                <!-- Métricas visitas y descuento -->
+                <div class="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-white/5 border border-white/10 text-xs mb-3">
+                    <div>
+                        <span class="text-[10px] text-slate-400 uppercase font-semibold block">Visitas Completadas</span>
+                        <span class="font-bold text-sm text-white" id="loyaltyVisitsCount">0 visitas</span>
+                    </div>
+                    <div class="text-right">
+                        <span class="text-[10px] text-slate-400 uppercase font-semibold block">Descuento Activo</span>
+                        <span class="font-bold text-sm text-emerald-400" id="loyaltyDiscountValue">0% dto.</span>
+                    </div>
+                </div>
+
+                <!-- Barra de Progreso hacia el siguiente nivel -->
+                <div id="loyaltyNextTierSection" class="mt-2">
+                    <div class="flex items-center justify-between text-[11px] mb-1 font-medium">
+                        <span class="text-slate-300" id="loyaltyProgressLabel">Próximo objetivo: Nivel Plata</span>
+                        <span class="text-amber-300 font-bold" id="loyaltyProgressPct">0%</span>
+                    </div>
+                    <div class="w-full h-2 rounded-full bg-white/10 overflow-hidden">
+                        <div id="loyaltyProgressBar" class="h-full bg-gradient-to-r from-brand-cyan to-amber-400 transition-all duration-500 rounded-full" style="width: 0%"></div>
+                    </div>
+                    <p class="text-[10px] text-slate-300 mt-1.5" id="loyaltyRemainingMsg">
+                        Completa 3 visitas para alcanzar el 5% de descuento en todos tus servicios.
+                    </p>
+                </div>
+
+                <!-- Botón modal ver beneficios -->
+                <div class="mt-4 pt-3 border-t border-white/10 flex items-center justify-between">
+                    <span class="text-[10px] text-slate-400 font-medium">Carolina Mora Estética</span>
+                    <button type="button" id="btnVerBeneficiosLoyalty" class="text-xs text-brand-cyan hover:text-white font-semibold transition flex items-center gap-1">
+                        Ver escala de beneficios <i class="fas fa-chevron-right text-[10px]"></i>
+                    </button>
+                </div>
+            </div>
         </div>
 
         <!-- Profile form -->

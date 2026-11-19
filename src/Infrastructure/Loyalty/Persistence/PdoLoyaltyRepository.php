@@ -1,0 +1,102 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Infrastructure\Loyalty\Persistence;
+
+use App\Domain\Loyalty\Repositories\LoyaltyRepositoryInterface;
+use PDO;
+
+/**
+ * PdoLoyaltyRepository
+ *
+ * Implementación PDO para consultar las métricas del programa de fidelidad
+ * directamente desde MySQL usando índices cubiertos.
+ *
+ * Skill 1: Tipado estricto.
+ * Skill 10: Prepared Statements con bindValue obligatorio.
+ * Skill 12: Agregaciones SQL directas sin N+1.
+ */
+final class PdoLoyaltyRepository implements LoyaltyRepositoryInterface
+{
+    public function __construct(
+        private readonly PDO $pdo
+    ) {}
+
+    /**
+     * {@inheritDoc}
+     */
+    public function getClientLoyaltyMetrics(int $clientProfileId): array
+    {
+        $sql = "
+            SELECT
+                COUNT(a.appointment_id)         AS completed_visits,
+                COALESCE(SUM(a.final_price), 0) AS total_spent,
+                CONCAT(u.first_name, ' ', u.last_name) AS client_name
+            FROM user u
+            LEFT JOIN appointment a ON a.client_profile_id = u.user_id 
+                                   AND a.appointment_status = 'COMPLETED'
+            WHERE u.user_id = :clientId
+            GROUP BY u.user_id, u.first_name, u.last_name
+        ";
+
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->bindValue(':clientId', $clientProfileId, PDO::PARAM_INT);
+        $stmt->execute();
+
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if ($row === false) {
+            return [
+                'completed_visits' => 0,
+                'total_spent' => 0.0,
+                'client_name' => 'Cliente Carolina Mora',
+            ];
+        }
+
+        return [
+            'completed_visits' => (int) $row['completed_visits'],
+            'total_spent'      => (float) $row['total_spent'],
+            'client_name'      => trim((string) $row['client_name']) ?: 'Cliente Carolina Mora',
+        ];
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function getCompletedVisitsHistory(int $clientProfileId, int $limit = 5): array
+    {
+        $sql = "
+            SELECT
+                a.appointment_id,
+                s.name AS service_name,
+                a.scheduled_timestamp,
+                a.final_price
+            FROM appointment a
+            INNER JOIN service s ON s.service_id = a.service_id
+            WHERE a.client_profile_id = :clientId
+              AND a.appointment_status = 'COMPLETED'
+            ORDER BY a.scheduled_timestamp DESC
+            LIMIT :lim
+        ";
+
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->bindValue(':clientId', $clientProfileId, PDO::PARAM_INT);
+        $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
+        $stmt->execute();
+
+        $history = [];
+        while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            $price = (float) $row['final_price'];
+            $history[] = [
+                'appointment_id'      => (int) $row['appointment_id'],
+                'service_name'        => (string) $row['service_name'],
+                'scheduled_timestamp' => (string) $row['scheduled_timestamp'],
+                'final_price'         => $price,
+                'points_earned'       => (int) floor($price / 1000.0),
+            ];
+        }
+
+        return $history;
+    }
+}
