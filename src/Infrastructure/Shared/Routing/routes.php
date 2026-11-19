@@ -35,6 +35,7 @@ use App\Infrastructure\Staffing\Http\ScheduleExceptionController;
 use App\Infrastructure\Inventory\Http\InventarioController;
 use App\Infrastructure\Billing\Http\GetClientPaymentsController;
 use App\Infrastructure\Loyalty\Http\GetLoyaltyStatusController;
+use App\Infrastructure\Loyalty\Http\AdminLoyaltyController;
 use App\Infrastructure\Shared\Errors\GlobalExceptionHandler;
 
 /** @var Router $router */
@@ -203,4 +204,10 @@ $router->group('/api/v1/admin/inventory', function(Router $r) {
     $r->get('', [InventarioController::class, 'handle']);
     $r->post('', [InventarioController::class, 'handle']);
     $r->delete('', [InventarioController::class, 'handle'], [DeletePermissionMiddleware::class]);
+}, [AuthMiddleware::class]);
+
+// --- RUTAS DE FIDELIDAD ADMINISTRATIVA (F-11 v2.0) ---
+$router->group('/api/v1/admin/loyalty', function(Router $r) {
+    $r->get('/tiers', [AdminLoyaltyController::class, 'listTiers']);
+    $r->put('/tiers/{id}', [AdminLoyaltyController::class, 'updateTier']);
 }, [AuthMiddleware::class]);

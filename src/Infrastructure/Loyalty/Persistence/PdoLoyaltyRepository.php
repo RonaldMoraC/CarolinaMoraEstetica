@@ -4,14 +4,16 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Loyalty\Persistence;
 
+use App\Domain\Loyalty\LoyaltyTier;
 use App\Domain\Loyalty\Repositories\LoyaltyRepositoryInterface;
 use PDO;
+use Throwable;
 
 /**
  * PdoLoyaltyRepository
  *
  * Implementación PDO para consultar las métricas del programa de fidelidad
- * directamente desde MySQL usando índices cubiertos.
+ * y gestionar los niveles (tiers) directamente desde MySQL usando índices cubiertos.
  *
  * Skill 1: Tipado estricto.
  * Skill 10: Prepared Statements con bindValue obligatorio.
@@ -49,8 +51,8 @@ final class PdoLoyaltyRepository implements LoyaltyRepositoryInterface
         if ($row === false) {
             return [
                 'completed_visits' => 0,
-                'total_spent' => 0.0,
-                'client_name' => 'Cliente Carolina Mora',
+                'total_spent'      => 0.0,
+                'client_name'      => 'Cliente Carolina Mora',
             ];
         }
 
@@ -98,5 +100,128 @@ final class PdoLoyaltyRepository implements LoyaltyRepositoryInterface
         }
 
         return $history;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function getAllActiveTiers(): array
+    {
+        try {
+            $sql = "SELECT * FROM loyalty_tier WHERE is_active = 1 ORDER BY min_visits ASC";
+            $stmt = $this->pdo->query($sql);
+            if ($stmt === false) {
+                return LoyaltyTier::defaultTiers();
+            }
+
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            if (empty($rows)) {
+                return LoyaltyTier::defaultTiers();
+            }
+
+            return array_map(static fn(array $row) => LoyaltyTier::fromDbRow($row), $rows);
+        } catch (Throwable) {
+            return LoyaltyTier::defaultTiers();
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function getAllTiers(): array
+    {
+        try {
+            $sql = "SELECT * FROM loyalty_tier ORDER BY min_visits ASC";
+            $stmt = $this->pdo->query($sql);
+            if ($stmt === false) {
+                return LoyaltyTier::defaultTiers();
+            }
+
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            if (empty($rows)) {
+                return LoyaltyTier::defaultTiers();
+            }
+
+            return array_map(static fn(array $row) => LoyaltyTier::fromDbRow($row), $rows);
+        } catch (Throwable) {
+            return LoyaltyTier::defaultTiers();
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function findTierById(int $tierId): ?LoyaltyTier
+    {
+        try {
+            $sql = "SELECT * FROM loyalty_tier WHERE tier_id = :id LIMIT 1";
+            $stmt = $this->pdo->prepare($sql);
+            $stmt->bindValue(':id', $tierId, PDO::PARAM_INT);
+            $stmt->execute();
+
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if ($row === false) {
+                return null;
+            }
+
+            return LoyaltyTier::fromDbRow($row);
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function updateTier(int $tierId, array $data): bool
+    {
+        $allowedFields = [
+            'name',
+            'icon',
+            'min_visits',
+            'discount_percentage',
+            'badge_class',
+            'gradient',
+            'benefits',
+            'is_active',
+        ];
+
+        $setClauses = [];
+        $params = [':tierId' => $tierId];
+
+        foreach ($allowedFields as $field) {
+            if (array_key_exists($field, $data)) {
+                $placeholder = ':' . $field;
+                $setClauses[] = "{$field} = {$placeholder}";
+
+                $val = $data[$field];
+                if ($field === 'benefits' && (is_array($val) || is_object($val))) {
+                    $val = json_encode($val, JSON_UNESCAPED_UNICODE);
+                } elseif ($field === 'min_visits' || $field === 'discount_percentage') {
+                    $val = (int)$val;
+                } elseif ($field === 'is_active') {
+                    $val = (int)(bool)$val;
+                }
+
+                $params[$placeholder] = $val;
+            }
+        }
+
+        if (empty($setClauses)) {
+            return false;
+        }
+
+        $sql = "UPDATE loyalty_tier SET " . implode(', ', $setClauses) . " WHERE tier_id = :tierId";
+        $stmt = $this->pdo->prepare($sql);
+
+        foreach ($params as $param => $value) {
+            if (is_int($value)) {
+                $stmt->bindValue($param, $value, PDO::PARAM_INT);
+            } else {
+                $stmt->bindValue($param, (string)$value, PDO::PARAM_STR);
+            }
+        }
+
+        return $stmt->execute();
     }
 }

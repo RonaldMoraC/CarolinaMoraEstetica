@@ -13,7 +13,8 @@ use App\Infrastructure\Shared\Audit\AuditLogRepositoryInterface;
  *
  * Cumple Skill 9 â  Trazabilidad y Auditoría.
  */
-final class AuditService
+// NOTA: Sin final para permitir mocking en PHPUnit.
+class AuditService
 {
     private AuditLogRepositoryInterface $auditRepo;
 

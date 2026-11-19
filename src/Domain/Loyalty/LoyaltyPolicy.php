@@ -11,6 +11,9 @@ namespace App\Domain\Loyalty;
  * el escalafón (LoyaltyTier), el cálculo de puntos y el avance porcentual
  * hacia el siguiente rango de fidelidad.
  *
+ * Admite escalafones dinámicos configurados desde la base de datos o
+ * la configuración por defecto del sistema.
+ *
  * Skill 1: Tipado estricto, lógica pura de Dominio sin efectos secundarios.
  */
 class LoyaltyPolicy
@@ -19,40 +22,61 @@ class LoyaltyPolicy
 
     /**
      * Determina el nivel de fidelidad actual según las visitas completadas.
+     * Evalúa los tiers activos ordenados de mayor a menor visitas mínimas.
      *
      * @param int $completedVisits Número de citas con estado COMPLETED
+     * @param array<int, LoyaltyTier> $tiers Tiers disponibles (si está vacío, usa defaultTiers)
      * @return LoyaltyTier Nivel correspondiente
      */
-    public function resolveTier(int $completedVisits): LoyaltyTier
+    public function resolveTier(int $completedVisits, array $tiers = []): LoyaltyTier
     {
-        if ($completedVisits >= 10) {
-            return LoyaltyTier::diamante();
+        $tiersList = !empty($tiers) ? $tiers : LoyaltyTier::defaultTiers();
+
+        // Filtrar solo activos y ordenar descendente por minVisits
+        $activeTiers = array_filter($tiersList, static fn(LoyaltyTier $t) => $t->isActive);
+        if (empty($activeTiers)) {
+            $activeTiers = LoyaltyTier::defaultTiers();
         }
 
-        if ($completedVisits >= 6) {
-            return LoyaltyTier::oro();
+        usort($activeTiers, static fn(LoyaltyTier $a, LoyaltyTier $b) => $b->minVisits <=> $a->minVisits);
+
+        foreach ($activeTiers as $tier) {
+            if ($completedVisits >= $tier->minVisits) {
+                return $tier;
+            }
         }
 
-        if ($completedVisits >= 3) {
-            return LoyaltyTier::plata();
-        }
-
-        return LoyaltyTier::bronce();
+        // Si por alguna razón ninguna coincide, retornar el de menor requerimiento
+        return end($activeTiers);
     }
 
     /**
      * Determina el siguiente nivel al que puede aspirar el cliente.
-     * Si ya es Diamante, retorna null (rango máximo alcanzado).
+     * Retorna null si ya se encuentra en el rango máximo disponible.
+     *
+     * @param LoyaltyTier $currentTier Nivel actual
+     * @param array<int, LoyaltyTier> $tiers Tiers disponibles (si está vacío, usa defaultTiers)
+     * @return LoyaltyTier|null
      */
-    public function resolveNextTier(LoyaltyTier $currentTier): ?LoyaltyTier
+    public function resolveNextTier(LoyaltyTier $currentTier, array $tiers = []): ?LoyaltyTier
     {
-        return match ($currentTier->id) {
-            LoyaltyTier::TIER_BRONCE => LoyaltyTier::plata(),
-            LoyaltyTier::TIER_PLATA => LoyaltyTier::oro(),
-            LoyaltyTier::TIER_ORO => LoyaltyTier::diamante(),
-            LoyaltyTier::TIER_DIAMANTE => null,
-            default => null,
-        };
+        $tiersList = !empty($tiers) ? $tiers : LoyaltyTier::defaultTiers();
+
+        $activeTiers = array_filter($tiersList, static fn(LoyaltyTier $t) => $t->isActive);
+        if (empty($activeTiers)) {
+            $activeTiers = LoyaltyTier::defaultTiers();
+        }
+
+        // Ordenar ascendente por minVisits
+        usort($activeTiers, static fn(LoyaltyTier $a, LoyaltyTier $b) => $a->minVisits <=> $b->minVisits);
+
+        foreach ($activeTiers as $tier) {
+            if ($tier->minVisits > $currentTier->minVisits) {
+                return $tier;
+            }
+        }
+
+        return null; // Rango máximo alcanzado
     }
 
     /**
@@ -67,8 +91,8 @@ class LoyaltyPolicy
     {
         if ($nextTier === null) {
             return [
-                'visits_remaining' => 0,
-                'visits_required' => $currentTier->minVisits,
+                'visits_remaining'    => 0,
+                'visits_required'     => $currentTier->minVisits,
                 'progress_percentage' => 100.0
             ];
         }
@@ -83,8 +107,8 @@ class LoyaltyPolicy
         $progressPct = max(0.0, min(100.0, round($progress * 100, 1)));
 
         return [
-            'visits_remaining' => $visitsRemaining,
-            'visits_required' => $visitsRequired,
+            'visits_remaining'    => $visitsRemaining,
+            'visits_required'     => $visitsRequired,
             'progress_percentage' => $progressPct
         ];
     }

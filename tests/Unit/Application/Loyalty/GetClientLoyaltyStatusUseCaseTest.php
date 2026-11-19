@@ -22,6 +22,7 @@ final class GetClientLoyaltyStatusUseCaseTest extends TestCase
     protected function setUp(): void
     {
         $this->repositoryMock = $this->createMock(LoyaltyRepositoryInterface::class);
+        $this->repositoryMock->method('getAllActiveTiers')->willReturn(\App\Domain\Loyalty\LoyaltyTier::defaultTiers());
         $this->policy = new LoyaltyPolicy();
         $this->useCase = new GetClientLoyaltyStatusUseCase($this->repositoryMock, $this->policy);
     }
@@ -93,6 +94,54 @@ final class GetClientLoyaltyStatusUseCaseTest extends TestCase
         $this->assertSame('PLATA', $result['next_tier']['id']);
         $this->assertSame(3, $result['visits_remaining']);
         $this->assertSame([], $result['history']);
+    }
+
+    public function testResolvesCustomDynamicTiersConfiguredInDatabase(): void
+    {
+        $customTiers = [
+            new \App\Domain\Loyalty\LoyaltyTier(
+                tierId: 10,
+                id: 'BRONCE',
+                code: 'BRONCE',
+                name: 'Bronce Especial',
+                icon: '🥉',
+                discountPercentage: 0,
+                minVisits: 0,
+                badgeClass: '',
+                gradient: '',
+                benefits: ['Acceso estándar'],
+                isActive: true
+            ),
+            new \App\Domain\Loyalty\LoyaltyTier(
+                tierId: 20,
+                id: 'VIP_PLUS',
+                code: 'VIP_PLUS',
+                name: 'Nivel VIP Plus',
+                icon: '🌟',
+                discountPercentage: 20,
+                minVisits: 5,
+                badgeClass: '',
+                gradient: '',
+                benefits: ['20% de descuento'],
+                isActive: true
+            ),
+        ];
+
+        $repo = $this->createMock(LoyaltyRepositoryInterface::class);
+        $repo->method('getAllActiveTiers')->willReturn($customTiers);
+        $repo->method('getClientLoyaltyMetrics')->willReturn([
+            'completed_visits' => 6,
+            'total_spent' => 500000.0,
+            'client_name' => 'Cliente VIP'
+        ]);
+        $repo->method('getCompletedVisitsHistory')->willReturn([]);
+
+        $useCase = new GetClientLoyaltyStatusUseCase($repo, new LoyaltyPolicy());
+        $res = $useCase->execute(new GetLoyaltyStatusDTO(1));
+
+        $this->assertSame('VIP_PLUS', $res['current_tier']['id']);
+        $this->assertSame(20, $res['current_tier']['discount_percentage']);
+        $this->assertNull($res['next_tier']);
     }
 
     public function testDtoThrowsExceptionForInvalidClientId(): void

@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Domain\Loyalty\Repositories;
 
+use App\Domain\Loyalty\LoyaltyTier;
+
 /**
  * LoyaltyRepositoryInterface
  *
  * Contrato de repositorio para consultar el historial y métricas
- * agregadas de fidelidad del cliente.
+ * agregadas de fidelidad del cliente, así como gestionar los tiers dinámicos.
  *
  * Skill 1: Clean Architecture, inversión de dependencias mediante interfaces.
  */
@@ -34,4 +36,35 @@ interface LoyaltyRepositoryInterface
      * @return array<int, array<string, mixed>>
      */
     public function getCompletedVisitsHistory(int $clientProfileId, int $limit = 5): array;
+
+    /**
+     * Obtiene todos los niveles de fidelidad activos ordenados por min_visits ASC.
+     *
+     * @return array<int, LoyaltyTier>
+     */
+    public function getAllActiveTiers(): array;
+
+    /**
+     * Obtiene todos los niveles de fidelidad (activos e inactivos) para gestión administrativa.
+     *
+     * @return array<int, LoyaltyTier>
+     */
+    public function getAllTiers(): array;
+
+    /**
+     * Busca un nivel de fidelidad por su ID primario.
+     *
+     * @param int $tierId
+     * @return LoyaltyTier|null
+     */
+    public function findTierById(int $tierId): ?LoyaltyTier;
+
+    /**
+     * Actualiza la configuración de un nivel de fidelidad.
+     *
+     * @param int $tierId
+     * @param array<string, mixed> $data Campos a actualizar (name, min_visits, discount_percentage, benefits, is_active, icon, etc.)
+     * @return bool
+     */
+    public function updateTier(int $tierId, array $data): bool;
 }
