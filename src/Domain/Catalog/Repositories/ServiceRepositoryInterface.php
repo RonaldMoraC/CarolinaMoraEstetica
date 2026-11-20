@@ -20,9 +20,17 @@ interface ServiceRepositoryInterface
      * @param string $search     Filtro de búsqueda por nombre (LIKE, vacío = sin filtro).
      * @param int|null $categoryId Filtro por categoría (null = todas).
      * @param bool|null $isActive  Filtro por estado de actividad (true/false/null).
+     * @param int|null $professionalId Filtro por especialista asignado (null = todos).
      * @return array{data: array<int, array<string, mixed>>, meta: array{total_records: int, current_page: int, total_pages: int}}
      */
-    public function getPaginated(int $page = 1, int $perPage = 15, string $search = '', ?int $categoryId = null, ?bool $isActive = null): array;
+    public function getPaginated(
+        int $page = 1,
+        int $perPage = 15,
+        string $search = '',
+        ?int $categoryId = null,
+        ?bool $isActive = null,
+        ?int $professionalId = null
+    ): array;
 
     /**
      * Retorna un servicio por su ID.
@@ -59,6 +67,13 @@ interface ServiceRepositoryInterface
     public function toggleActive(int $serviceId, bool $isActive): bool;
 
     public function findAllActive(): array;
+
+    /**
+     * Retorna todas las categorías de servicios disponibles.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function getCategories(): array;
 
     /**
      * Retorna todos los servicios (activos e inactivos) sin paginación.

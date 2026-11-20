@@ -10,8 +10,10 @@ use App\Domain\Staffing\Repositories\StaffingRepositoryInterface;
  *
  * Caso de uso para listar todos los profesionales activos del sistema.
  * Retorna datos suficientes para llenar selects de filtro en el calendario y horarios.
+ *
+ * NOTA: Sin final para permitir mocking en PHPUnit.
  */
-final class GetAllProfessionalsUseCase
+class GetAllProfessionalsUseCase
 {
     public function __construct(
         private readonly StaffingRepositoryInterface $staffingRepository

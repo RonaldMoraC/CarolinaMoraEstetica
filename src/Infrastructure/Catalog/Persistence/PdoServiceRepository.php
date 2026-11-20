@@ -31,7 +31,14 @@ final class PdoServiceRepository implements ServiceRepositoryInterface
     //  CONSULTA PAGINADA CON FILTROS
     // â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬
 
-    public function getPaginated(int $page = 1, int $perPage = 15, string $search = '', ?int $categoryId = null, ?bool $isActive = null): array
+    public function getPaginated(
+        int $page = 1,
+        int $perPage = 15,
+        string $search = '',
+        ?int $categoryId = null,
+        ?bool $isActive = null,
+        ?int $professionalId = null
+    ): array
     {
         // Skill 12 â¬ Construcción dinámica de WHERE con bindValue
         // para mantener sentencias preparadas sin concatenación SQL.
@@ -51,6 +58,11 @@ final class PdoServiceRepository implements ServiceRepositoryInterface
         if ($isActive !== null) {
             $whereParts[] = 's.is_active = :is_active';
             $bindParams[':is_active'] = $isActive ? 1 : 0;
+        }
+
+        if ($professionalId !== null && $professionalId > 0) {
+            $whereParts[] = 's.service_id IN (SELECT ps.service_id FROM professional_service ps WHERE ps.professional_profile_id = :prof_filter_id)';
+            $bindParams[':prof_filter_id'] = $professionalId;
         }
 
         $whereClause = $whereParts !== []
@@ -102,6 +114,51 @@ final class PdoServiceRepository implements ServiceRepositoryInterface
         $dataStmt->execute();
 
         $rows = $dataStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // Skill 12 — Eager Loading de profesionales asociados (sin N+1)
+        if (!empty($rows)) {
+            $serviceIds = array_map(static fn(array $r) => (int) $r['service_id'], $rows);
+            $placeholders = implode(',', array_fill(0, count($serviceIds), '?'));
+
+            $profSql = "
+                SELECT 
+                    ps.service_id,
+                    pp.professional_profile_id,
+                    u.first_name,
+                    u.last_name,
+                    pp.portfolio_photo_url
+                FROM professional_service ps
+                INNER JOIN professional_profile pp ON pp.professional_profile_id = ps.professional_profile_id
+                INNER JOIN user u ON u.user_id = pp.professional_profile_id
+                WHERE ps.service_id IN ({$placeholders})
+                  AND pp.operational_status = 'ACTIVE'
+                ORDER BY u.first_name ASC
+            ";
+
+            $profStmt = $this->pdo->prepare($profSql);
+            foreach ($serviceIds as $idx => $sid) {
+                $profStmt->bindValue($idx + 1, $sid, PDO::PARAM_INT);
+            }
+            $profStmt->execute();
+
+            $profsByService = [];
+            while ($pRow = $profStmt->fetch(PDO::FETCH_ASSOC)) {
+                $sid = (int) $pRow['service_id'];
+                $profsByService[$sid][] = [
+                    'professional_profile_id' => (int) $pRow['professional_profile_id'],
+                    'first_name'              => (string) $pRow['first_name'],
+                    'last_name'               => (string) $pRow['last_name'],
+                    'full_name'               => trim("{$pRow['first_name']} {$pRow['last_name']}"),
+                    'portfolio_photo_url'     => $pRow['portfolio_photo_url'] !== null ? (string) $pRow['portfolio_photo_url'] : null,
+                ];
+            }
+
+            foreach ($rows as &$row) {
+                $sid = (int) $row['service_id'];
+                $row['professionals'] = $profsByService[$sid] ?? [];
+            }
+            unset($row);
+        }
 
         return [
             'data' => $rows,

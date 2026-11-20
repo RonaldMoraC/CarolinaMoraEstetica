@@ -180,6 +180,7 @@ $router->group('/api/v1/notifications', function(Router $r) {
 // Rutas del Catálogo â¬ Listado público (PWA + Admin), mutaciones protegidas
 $router->get('/api/v1/catalog/services', [BrowseCatalogController::class, 'handle']);
 $router->get('/api/v1/admin/services', [AdminServicesController::class, 'getAll']);
+$router->get('/api/v1/catalog/professionals', [GetProfessionalsController::class, 'handle']);
 $router->get('/api/v1/catalog/services/{id}', [BrowseCatalogController::class, 'show']);
 $router->get('/api/v1/catalog/services/{id}/professionals', [GetProfessionalsByServiceController::class, 'handle']);
 $router->get('/api/v1/catalog/professionals/{id}/schedules', [GetSlotsController::class, 'handle']);

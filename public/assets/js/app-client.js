@@ -406,6 +406,10 @@ class CatalogView {
         this.categoriesLoaded = false;
         this.currentCategory = 'todos';
         this.allCategories = [];
+        // F-12: Estado de filtro por profesional / especialista
+        this.currentProfessional = 'todos';
+        this.allProfessionals = [];
+        this.professionalsLoaded = false;
         // F-09: Cache en memoria para detalles de servicio — evita llamadas redundantes a la API
         this.serviceDetailsCache = {};
 
@@ -482,6 +486,23 @@ class CatalogView {
         }
     }
 
+    // F-12: Carga los especialistas activos del centro para filtros
+    async loadProfessionals() {
+        if (this.professionalsLoaded) return this.allProfessionals;
+
+        try {
+            const result = await this.api.get('/catalog/professionals');
+            const profs = Array.isArray(result) ? result : (result.data || []);
+            this.allProfessionals = profs;
+            this.professionalsLoaded = true;
+            return profs;
+        } catch (error) {
+            console.warn('No fue posible cargar especialistas para filtros:', error);
+            this.allProfessionals = [];
+            return [];
+        }
+    }
+
     async load() {
         const grid = document.getElementById('servicesGrid');
         if (this.catalogLoaded) return;
@@ -490,25 +511,102 @@ class CatalogView {
         grid.appendChild(createSpinner());
 
         try {
-            // Load categories first (for filter buttons)
-            await this.loadCategories();
+            // F-12: Cargar categorías y especialistas en paralelo
+            await Promise.all([
+                this.loadCategories(),
+                this.loadProfessionals()
+            ]);
 
             const result = await this.api.get('/catalog/services');
             const services = Array.isArray(result) ? result : (result.data || []);
             this.store.setState({ services });
 
+            this.renderProfessionalFilters();
+            this.renderCategoryFilters();
+
             if (services.length === 0) {
                 grid.innerHTML = '<p class="text-center text-slate-400 dark:text-slate-500 py-8 text-sm">No hay servicios disponibles.</p>';
-                this.renderCategoryFilters();
                 return;
             }
 
-            this.renderCategoryFilters();
             this.render(services);
             this.catalogLoaded = true;
         } catch (error) {
             grid.innerHTML = '<p class="text-center text-red-400 py-8 text-sm">' + escapeHtml(error.message) + '</p>';
         }
+    }
+
+    // F-12: Renderiza los chips interactivos de especialistas
+    renderProfessionalFilters() {
+        const container = document.getElementById('professionalFilters');
+        if (!container) return;
+        container.innerHTML = '';
+
+        // Chip "Todos"
+        const isTodosActive = this.currentProfessional === 'todos';
+        const todosChip = document.createElement('button');
+        todosChip.type = 'button';
+        todosChip.className = 'prof-filter-chip flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-semibold whitespace-nowrap transition cursor-pointer '
+            + (isTodosActive 
+                ? 'border-primary-500 bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 ring-2 ring-primary-500/20' 
+                : 'border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-700 dark:text-slate-300 hover:border-slate-300');
+        todosChip.setAttribute('data-prof-id', 'todos');
+        todosChip.innerHTML = `<span class="w-5 h-5 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center text-[10px]">✨</span> <span>Todos los Especialistas</span>`;
+        todosChip.addEventListener('click', () => this.filterByProfessional('todos', 'Todos'));
+        container.appendChild(todosChip);
+
+        // Chips por cada especialista activo
+        this.allProfessionals.forEach(prof => {
+            const profId = prof.professional_profile_id;
+            const fullName = `${prof.first_name} ${prof.last_name}`.trim();
+            const photo = prof.portfolio_photo_url;
+            const isMatch = String(this.currentProfessional) === String(profId);
+
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'prof-filter-chip flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-semibold whitespace-nowrap transition cursor-pointer '
+                + (isMatch 
+                    ? 'border-primary-500 bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 ring-2 ring-primary-500/20' 
+                    : 'border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-700 dark:text-slate-300 hover:border-slate-300');
+            chip.setAttribute('data-prof-id', String(profId));
+
+            const avatarHTML = photo 
+                ? `<img src="${escapeHtml(photo)}" alt="${escapeHtml(fullName)}" class="w-5 h-5 rounded-full object-cover">`
+                : `<span class="w-5 h-5 rounded-full bg-primary-100 dark:bg-primary-900/50 text-primary-700 dark:text-primary-300 flex items-center justify-center text-[10px] font-bold">${escapeHtml(prof.first_name.charAt(0).toUpperCase())}</span>`;
+
+            chip.innerHTML = `${avatarHTML} <span>${escapeHtml(fullName)}</span>`;
+            chip.addEventListener('click', () => this.filterByProfessional(profId, fullName));
+            container.appendChild(chip);
+        });
+    }
+
+    // F-12: Selecciona un especialista y filtra el catálogo
+    filterByProfessional(profId, profName) {
+        this.currentProfessional = profId;
+        const activeLabel = document.getElementById('activeProfLabel');
+        if (activeLabel) {
+            activeLabel.textContent = profName;
+        }
+
+        document.querySelectorAll('.prof-filter-chip').forEach(chip => {
+            const isMatch = chip.getAttribute('data-prof-id') === String(profId);
+            chip.classList.toggle('border-primary-500', isMatch);
+            chip.classList.toggle('bg-primary-50', isMatch);
+            chip.classList.toggle('dark:bg-primary-950/40', isMatch);
+            chip.classList.toggle('text-primary-700', isMatch);
+            chip.classList.toggle('dark:text-primary-300', isMatch);
+            chip.classList.toggle('ring-2', isMatch);
+            chip.classList.toggle('ring-primary-500/20', isMatch);
+
+            chip.classList.toggle('border-slate-200', !isMatch);
+            chip.classList.toggle('dark:border-white/10', !isMatch);
+            chip.classList.toggle('bg-white', !isMatch);
+            chip.classList.toggle('dark:bg-white/5', !isMatch);
+            chip.classList.toggle('text-slate-700', !isMatch);
+            chip.classList.toggle('dark:text-slate-300', !isMatch);
+        });
+
+        this.applyFilters();
     }
 
     renderCategoryFilters() {
@@ -580,6 +678,14 @@ class CatalogView {
             card.setAttribute('aria-label', `Ver detalle de ${name}`);
             card.tabIndex = 0;
 
+            // F-12: Metadatos de especialistas capacitados para filtrado dinámico
+            const profs = Array.isArray(service.professionals) ? service.professionals : [];
+            const profIds = profs.map(p => p.professional_profile_id);
+            const profNames = profs.map(p => p.full_name || `${p.first_name} ${p.last_name}`).join(' ').toLowerCase();
+            card.setAttribute('data-profs', JSON.stringify(profIds));
+            card.setAttribute('data-prof-names', profNames);
+            card.setAttribute('data-desc', (service.description || '').toLowerCase());
+
             // F-09: Click en la tarjeta abre el modal de detalle
             card.addEventListener('click', (e) => {
                 // No disparar modal si el click fue en el botón "Reservar" (stopPropagation lo evita)
@@ -629,6 +735,17 @@ class CatalogView {
 
             metaDiv.appendChild(priceSpan);
             metaDiv.appendChild(durationBadge);
+
+            // F-12: Chip de especialista disponible
+            if (profs.length > 0) {
+                const profsBadge = document.createElement('span');
+                profsBadge.className = 'inline-flex items-center gap-1 text-[11px] font-medium text-primary-700 dark:text-primary-300 bg-primary-50 dark:bg-primary-950/40 px-2 py-0.5 rounded-md border border-primary-200/40';
+                const firstName = profs[0].first_name || 'Especialista';
+                const extra = profs.length > 1 ? ` +${profs.length - 1}` : '';
+                profsBadge.innerHTML = `<span class="text-[10px]">👤</span> ${escapeHtml(firstName)}${extra}`;
+                profsBadge.title = 'Especialistas habilitados: ' + profs.map(p => p.full_name || p.first_name).join(', ');
+                metaDiv.appendChild(profsBadge);
+            }
 
             infoDiv.appendChild(h3);
             infoDiv.appendChild(metaDiv);
@@ -845,15 +962,45 @@ class CatalogView {
     }
 
     applyFilters() {
-        const search = document.getElementById('searchService').value.toLowerCase().trim();
+        const searchInput = document.getElementById('searchService');
+        const search = searchInput ? searchInput.value.toLowerCase().trim() : '';
         const cards = document.querySelectorAll('#servicesGrid .service-card');
+        let visibleCount = 0;
+
         cards.forEach(card => {
-            const cardCat = card.getAttribute('data-cat');
-            const text = card.querySelector('h3').textContent.toLowerCase();
+            const cardCat = card.getAttribute('data-cat') || '';
+            const title = (card.querySelector('h3')?.textContent || '').toLowerCase();
+            const profNames = card.getAttribute('data-prof-names') || '';
+            const desc = card.getAttribute('data-desc') || '';
+            const rawProfs = card.getAttribute('data-profs');
+            const profIds = rawProfs ? JSON.parse(rawProfs) : [];
+
             const matchCat = this.currentCategory === 'todos' || cardCat === this.currentCategory;
-            const matchSearch = !search || text.includes(search);
-            card.style.display = (matchCat && matchSearch) ? 'flex' : 'none';
+            const matchProf = this.currentProfessional === 'todos' || profIds.includes(parseInt(this.currentProfessional, 10));
+            const matchSearch = !search || title.includes(search) || profNames.includes(search) || desc.includes(search);
+
+            const isVisible = matchCat && matchProf && matchSearch;
+            card.style.display = isVisible ? 'flex' : 'none';
+            if (isVisible) visibleCount++;
         });
+
+        // Feedback cuando no hay servicios con los filtros aplicados
+        const grid = document.getElementById('servicesGrid');
+        if (grid) {
+            let noResultsMsg = document.getElementById('catalogNoResults');
+            if (visibleCount === 0 && cards.length > 0) {
+                if (!noResultsMsg) {
+                    noResultsMsg = document.createElement('div');
+                    noResultsMsg.id = 'catalogNoResults';
+                    noResultsMsg.className = 'p-6 bg-slate-50 dark:bg-white/5 rounded-2xl border border-slate-200 dark:border-white/10 text-center text-sm text-slate-500 dark:text-slate-400';
+                    noResultsMsg.innerHTML = '<span class="text-2xl block mb-2">🔍</span>No se encontraron servicios que coincidan con los filtros seleccionados.';
+                    grid.appendChild(noResultsMsg);
+                }
+                noResultsMsg.style.display = 'block';
+            } else if (noResultsMsg) {
+                noResultsMsg.style.display = 'none';
+            }
+        }
     }
 
     async selectService(id, name, price) {
@@ -1044,9 +1191,17 @@ class CatalogView {
             });
         }
 
-        // Si solo hay un profesional asignado, seleccionarlo automáticamente
-        if (professionals.length === 1) {
-            this.selectProfessional(professionals[0].professional_profile_id, professionals[0].display_name);
+        // F-12: Si el usuario estaba filtrando por un especialista específico, preseleccionarlo automáticamente
+        if (this.currentProfessional !== 'todos') {
+            const targetProfId = parseInt(this.currentProfessional, 10);
+            const matchedProf = professionals.find(p => p.professional_profile_id === targetProfId);
+            if (matchedProf) {
+                this.selectProfessional(matchedProf.professional_profile_id, matchedProf.display_name || `${matchedProf.first_name} ${matchedProf.last_name}`);
+            } else if (professionals.length === 1) {
+                this.selectProfessional(professionals[0].professional_profile_id, professionals[0].display_name || `${professionals[0].first_name} ${professionals[0].last_name}`);
+            }
+        } else if (professionals.length === 1) {
+            this.selectProfessional(professionals[0].professional_profile_id, professionals[0].display_name || `${professionals[0].first_name} ${professionals[0].last_name}`);
         }
     }
 

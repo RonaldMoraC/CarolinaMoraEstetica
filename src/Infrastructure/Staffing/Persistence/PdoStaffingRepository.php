@@ -7,8 +7,21 @@ namespace App\Infrastructure\Staffing\Persistence;
 use App\Domain\Staffing\Entities\WorkSchedule;
 use App\Domain\Staffing\Entities\ScheduleException;
 use App\Domain\Staffing\Repositories\StaffingRepositoryInterface;
+use DateTimeImmutable;
 use PDO;
+use Throwable;
 
+/**
+ * PdoStaffingRepository
+ *
+ * Implementación PDO para la gestión de mallas horarias, excepciones de agenda,
+ * perfiles profesionales y vinculación de servicios certificados.
+ *
+ * Skill 1: Tipado estricto.
+ * Skill 2: Concurrencia transaccional defensiva con ROLLBACK.
+ * Skill 10: Prepared Statements con bindValue obligatorio.
+ * Skill 12: Consultas directas sin N+1.
+ */
 final class PdoStaffingRepository implements StaffingRepositoryInterface
 {
     public function __construct(
@@ -39,7 +52,6 @@ final class PdoStaffingRepository implements StaffingRepositoryInterface
 
     public function saveException(ScheduleException $exception): void
     {
-        // Nota: Asumimos que ScheduleException ya existe con sus getters correspondientes
         $sql = "INSERT INTO schedule_exception
                 (professional_profile_id, start_datetime, end_datetime, reason)
                 VALUES (:prof_id, :start, :end, :reason)";
@@ -78,7 +90,7 @@ final class PdoStaffingRepository implements StaffingRepositoryInterface
         return $results;
     }
 
-    public function findExceptions(int $professionalId, \DateTimeImmutable $start, \DateTimeImmutable $end): array
+    public function findExceptions(int $professionalId, DateTimeImmutable $start, DateTimeImmutable $end): array
     {
         $sql = "SELECT * FROM schedule_exception
                 WHERE professional_profile_id = :prof_id
@@ -91,8 +103,7 @@ final class PdoStaffingRepository implements StaffingRepositoryInterface
         $stmt->bindValue(':end_date', $end->format('Y-m-d H:i:s'));
         $stmt->execute();
 
-        // Mapeo similar a findSchedules...
-        return $stmt->fetchAll(PDO::FETCH_ASSOC); // Simplificado para continuar el flujo
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     public function lockProfessionalWorkSchedule(int $professionalId, int $branchId, int $dayOfWeek): ?array
@@ -123,5 +134,148 @@ final class PdoStaffingRepository implements StaffingRepositoryInterface
         $stmt->bindValue(':end_ts', $endTimestamp, PDO::PARAM_STR);
         $stmt->execute();
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function findAllProfessionals(): array
+    {
+        $sql = "
+            SELECT 
+                pp.professional_profile_id,
+                u.first_name,
+                u.last_name,
+                u.email,
+                pp.public_biography,
+                pp.portfolio_photo_url,
+                pp.operational_status
+            FROM professional_profile pp
+            INNER JOIN user u ON u.user_id = pp.professional_profile_id
+            WHERE pp.operational_status = 'ACTIVE'
+            ORDER BY u.first_name ASC, u.last_name ASC
+        ";
+
+        $stmt = $this->db->query($sql);
+        if ($stmt === false) {
+            return [];
+        }
+
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return array_map(static fn(array $r) => [
+            'professional_profile_id' => (int) $r['professional_profile_id'],
+            'first_name'              => (string) $r['first_name'],
+            'last_name'               => (string) $r['last_name'],
+            'display_name'            => trim("{$r['first_name']} {$r['last_name']}"),
+            'email'                   => (string) $r['email'],
+            'public_biography'        => $r['public_biography'] !== null ? (string) $r['public_biography'] : null,
+            'portfolio_photo_url'     => $r['portfolio_photo_url'] !== null ? (string) $r['portfolio_photo_url'] : null,
+            'operational_status'      => (string) $r['operational_status'],
+        ], $rows);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function findProfessionalsByService(int $serviceId): array
+    {
+        $sql = "
+            SELECT 
+                pp.professional_profile_id,
+                u.first_name,
+                u.last_name,
+                u.email,
+                pp.public_biography,
+                pp.portfolio_photo_url,
+                pp.operational_status
+            FROM professional_service ps
+            INNER JOIN professional_profile pp ON pp.professional_profile_id = ps.professional_profile_id
+            INNER JOIN user u ON u.user_id = pp.professional_profile_id
+            WHERE ps.service_id = :serviceId
+              AND pp.operational_status = 'ACTIVE'
+            ORDER BY u.first_name ASC, u.last_name ASC
+        ";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->bindValue(':serviceId', $serviceId, PDO::PARAM_INT);
+        $stmt->execute();
+
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return array_map(static fn(array $r) => [
+            'professional_profile_id' => (int) $r['professional_profile_id'],
+            'first_name'              => (string) $r['first_name'],
+            'last_name'               => (string) $r['last_name'],
+            'display_name'            => trim("{$r['first_name']} {$r['last_name']}"),
+            'email'                   => (string) $r['email'],
+            'public_biography'        => $r['public_biography'] !== null ? (string) $r['public_biography'] : null,
+            'portfolio_photo_url'     => $r['portfolio_photo_url'] !== null ? (string) $r['portfolio_photo_url'] : null,
+            'operational_status'      => (string) $r['operational_status'],
+        ], $rows);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function getProfessionalServices(int $professionalId): array
+    {
+        $sql = "
+            SELECT ps.service_id, s.name, s.base_price, s.duration_minutes
+            FROM professional_service ps
+            INNER JOIN service s ON s.service_id = ps.service_id
+            WHERE ps.professional_profile_id = :profId
+            ORDER BY s.name ASC
+        ";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->bindValue(':profId', $professionalId, PDO::PARAM_INT);
+        $stmt->execute();
+
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function syncProfessionalServices(int $professionalId, array $serviceIds): bool
+    {
+        $this->db->beginTransaction();
+        try {
+            // Eliminar asignaciones anteriores
+            $delSql = "DELETE FROM professional_service WHERE professional_profile_id = :profId";
+            $delStmt = $this->db->prepare($delSql);
+            $delStmt->bindValue(':profId', $professionalId, PDO::PARAM_INT);
+            $delStmt->execute();
+
+            // Insertar nuevas
+            if (!empty($serviceIds)) {
+                $insSql = "INSERT INTO professional_service (professional_profile_id, service_id, internal_certification_date) 
+                           VALUES (:profId, :srvId, CURRENT_DATE())";
+                $insStmt = $this->db->prepare($insSql);
+                foreach ($serviceIds as $srvId) {
+                    $insStmt->bindValue(':profId', $professionalId, PDO::PARAM_INT);
+                    $insStmt->bindValue(':srvId', (int) $srvId, PDO::PARAM_INT);
+                    $insStmt->execute();
+                }
+            }
+
+            $this->db->commit();
+            return true;
+        } catch (Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function upsertProfessionalProfile(int $professionalId): void
+    {
+        $sql = "INSERT INTO professional_profile (professional_profile_id, operational_status)
+                VALUES (:profId, 'ACTIVE')
+                ON DUPLICATE KEY UPDATE operational_status = operational_status";
+        $stmt = $this->db->prepare($sql);
+        $stmt->bindValue(':profId', $professionalId, PDO::PARAM_INT);
+        $stmt->execute();
     }
 }

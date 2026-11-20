@@ -24,10 +24,21 @@ ob_start();
     </div>
 
     <!-- Search bar -->
-    <div class="flex items-center bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl px-3 mb-4">
+    <div class="flex items-center bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl px-3 mb-3">
         <span class="text-slate-400 text-lg mr-2">🔍</span>
-        <input type="text" id="searchService" placeholder="Buscar servicios..."
+        <input type="text" id="searchService" placeholder="Buscar servicios o especialista..."
             class="app-input w-full py-3 bg-transparent text-slate-700 dark:text-slate-300 placeholder-slate-400">
+    </div>
+
+    <!-- F-12: Filtro de Especialistas / Profesionales -->
+    <div class="mb-4">
+        <div class="flex items-center justify-between mb-2 px-1">
+            <span class="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Especialista</span>
+            <span id="activeProfLabel" class="text-xs text-primary-600 dark:text-primary-400 font-semibold">Todos</span>
+        </div>
+        <div class="flex gap-2 overflow-x-auto pb-1.5 no-scrollbar" id="professionalFilters">
+            <!-- Chips inyectados dinámicamente por CatalogView -->
+        </div>
     </div>
 
     <!-- Category filters (dynamic from API) -->

@@ -170,4 +170,32 @@ final class BrowseCatalogControllerTest extends TestCase
         $this->assertStringContainsString('Manicure', $output);
         $this->assertStringContainsString('Catálogo de servicios obtenido exitosamente', $output);
     }
+
+    public function testHandleExtractsProfessionalIdQueryParam(): void
+    {
+        $browseUseCase = $this->createMock(BrowseServiceCatalogUseCase::class);
+        $browseUseCase->expects($this->once())
+            ->method('execute')
+            ->with(1, 15, '', null, null, 8)
+            ->willReturn([
+                'data' => [
+                    ['service_id' => 2, 'name' => 'Manicure Spa', 'base_price' => '35000.00', 'duration_minutes' => 45],
+                ],
+                'meta' => ['total_records' => 1, 'current_page' => 1, 'total_pages' => 1],
+            ]);
+
+        $serviceRepo = $this->createMock(ServiceRepositoryInterface::class);
+        $controller  = new BrowseCatalogController($browseUseCase, $serviceRepo);
+
+        $_GET['professional_id'] = '8';
+
+        ob_start();
+        $controller->handle([]);
+        $output = ob_get_clean();
+
+        unset($_GET['professional_id']);
+
+        $this->assertStringContainsString('Manicure Spa', $output);
+        $this->assertStringContainsString('Catálogo de servicios obtenido exitosamente', $output);
+    }
 }

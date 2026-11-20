@@ -50,6 +50,10 @@ final class BrowseCatalogController
             ? (int) $_GET['category_id']
             : null;
 
+        $professionalId = isset($_GET['professional_id']) && $_GET['professional_id'] !== ''
+            ? (int) $_GET['professional_id']
+            : null;
+
         // Filtrar por estado activo (Skill 10: Sanitización)
         $isActive = null;
         if (isset($_GET['is_active'])) {
@@ -62,7 +66,7 @@ final class BrowseCatalogController
         }
 
         try {
-            $result = $this->browseUseCase->execute($page, $perPage, $search, $categoryId, $isActive);
+            $result = $this->browseUseCase->execute($page, $perPage, $search, $categoryId, $isActive, $professionalId);
 
             ResponseHelper::json(
                 statusCode: 200,

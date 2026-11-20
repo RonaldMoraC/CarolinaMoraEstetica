@@ -14,9 +14,15 @@ class BrowseServiceCatalogUseCase
         $this->serviceRepository = $serviceRepository;
     }
 
-    public function execute(int $page = 1, int $perPage = 15, string $search = '', ?int $categoryId = null, ?bool $isActive = null): array
-    {
-        return $this->serviceRepository->getPaginated($page, $perPage, $search, $categoryId, $isActive);
+    public function execute(
+        int $page = 1,
+        int $perPage = 15,
+        string $search = '',
+        ?int $categoryId = null,
+        ?bool $isActive = null,
+        ?int $professionalId = null
+    ): array {
+        return $this->serviceRepository->getPaginated($page, $perPage, $search, $categoryId, $isActive, $professionalId);
     }
 
     public function getCategories(): array
