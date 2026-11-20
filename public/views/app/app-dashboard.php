@@ -272,6 +272,38 @@ ob_start();
             </form>
         </div>
 
+        <!-- ====== APARIENCIA / DARK MODE TOGGLE (F-14) ====== -->
+        <div class="mt-6 pt-5 border-t border-slate-200 dark:border-white/10" id="darkModeToggleCard">
+            <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-sm flex-shrink-0" id="darkModeIcon">
+                        ☀️
+                    </div>
+                    <div>
+                        <h3 class="text-xs font-bold text-slate-800 dark:text-white uppercase tracking-wider">Apariencia de la App</h3>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400">
+                            Modo activo: <span id="darkModeLabel" class="font-semibold text-slate-700 dark:text-slate-200">Claro</span>
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Toggle Switch Accesible (ARIA) -->
+                <button
+                    id="darkModeToggleBtn"
+                    type="button"
+                    role="switch"
+                    aria-checked="false"
+                    aria-label="Alternar entre modo claro y oscuro"
+                    class="relative inline-flex items-center w-14 h-7 rounded-full border-2 border-slate-200 dark:border-white/20 bg-slate-200 dark:bg-slate-700 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-brand-cyan/40 cursor-pointer flex-shrink-0"
+                >
+                    <span
+                        id="darkModeThumb"
+                        class="absolute left-0.5 w-5 h-5 rounded-full bg-white shadow-sm flex items-center justify-center text-[11px] transition-all duration-300 translate-x-0 select-none"
+                    >☀️</span>
+                </button>
+            </div>
+        </div>
+
         <!-- ====== NOTIFICACIONES PWA (F-07) ====== -->
         <div class="mt-6 pt-5 border-t border-slate-200 dark:border-white/10" id="notificationSettingsCard">
             <div class="flex items-start justify-between gap-3 mb-2">

@@ -2707,7 +2707,93 @@ class CitasView {
 }
 
 /* ============================================================
-   8. PROFILE VIEW
+   8. DARK MODE MANAGER (F-14)
+   Gestiona el toggle claro/oscuro de la PWA cliente.
+   Sin cambios en backend — preferencia 100% local en localStorage.
+   ============================================================ */
+class DarkModeManager {
+
+    /** Lee el tema actual guardado en localStorage (default: 'light') */
+    static getCurrentTheme() {
+        return localStorage.getItem('theme') || 'light';
+    }
+
+    /**
+     * Aplica el tema dado al <html>, lo persiste en localStorage
+     * y sincroniza la UI del toggle en Mi Perfil.
+     * @param {'light'|'dark'} theme
+     */
+    static applyTheme(theme) {
+        const html = document.documentElement;
+        if (theme === 'dark') {
+            html.classList.add('dark');
+        } else {
+            html.classList.remove('dark');
+        }
+        localStorage.setItem('theme', theme);
+        DarkModeManager._syncToggleUI(theme);
+    }
+
+    /** Alterna entre light y dark */
+    static toggle() {
+        const next = DarkModeManager.getCurrentTheme() === 'dark' ? 'light' : 'dark';
+        DarkModeManager.applyTheme(next);
+    }
+
+    /**
+     * Sincroniza el estado visual del toggle switch y sus etiquetas
+     * con el tema provisto. Tolerante a DOM ausente (sección no visible).
+     * @param {'light'|'dark'} theme
+     */
+    static _syncToggleUI(theme) {
+        const btn   = document.getElementById('darkModeToggleBtn');
+        const thumb = document.getElementById('darkModeThumb');
+        const icon  = document.getElementById('darkModeIcon');
+        const label = document.getElementById('darkModeLabel');
+
+        if (!btn) return; // La tarjeta puede no estar en el DOM si aún no se navegó a Perfil
+
+        const isDark = theme === 'dark';
+
+        // Estado ARIA del switch
+        btn.setAttribute('aria-checked', String(isDark));
+
+        // Color de la píldora del toggle
+        btn.classList.toggle('bg-brand-cyan',    isDark);
+        btn.classList.toggle('border-brand-cyan', isDark);
+        btn.classList.toggle('bg-slate-200',     !isDark);
+        btn.classList.toggle('border-slate-200',  !isDark);
+
+        // Posición y emoji del thumb
+        if (thumb) {
+            thumb.textContent = isDark ? '🌙' : '☀️';
+            thumb.classList.toggle('translate-x-7', isDark);
+            thumb.classList.toggle('translate-x-0', !isDark);
+        }
+
+        // Ícono y texto de estado
+        if (icon)  icon.textContent  = isDark ? '🌙' : '☀️';
+        if (label) label.textContent = isDark ? 'Oscuro' : 'Claro';
+    }
+
+    /**
+     * Inicializa el toggle: sincroniza la UI con el estado actual de localStorage
+     * y registra el listener de click (con guardia anti-duplicados).
+     * Debe llamarse tras el render del DOM de Mi Perfil.
+     */
+    static init() {
+        DarkModeManager._syncToggleUI(DarkModeManager.getCurrentTheme());
+
+        const btn = document.getElementById('darkModeToggleBtn');
+        if (btn && !btn._darkModeListenerAttached) {
+            btn.addEventListener('click', () => DarkModeManager.toggle());
+            btn._darkModeListenerAttached = true;
+        }
+    }
+}
+
+/* ============================================================
+   9. PROFILE VIEW
    ============================================================ */
 class ProfileView {
     constructor(api, store, alerts) {
@@ -2759,6 +2845,8 @@ class ProfileView {
             if (AppClient.loyaltyManager) {
                 AppClient.loyaltyManager.render();
             }
+            // F-14: Sincronizar el toggle de dark mode con el tema actual
+            DarkModeManager.init();
         } catch (error) {
             // Fallback to localStorage if API fails
             const name = localStorage.getItem('user_name') || '';
@@ -2784,6 +2872,8 @@ class ProfileView {
             if (AppClient.loyaltyManager) {
                 AppClient.loyaltyManager.render();
             }
+            // F-14: Sincronizar el toggle de dark mode (fallback offline)
+            DarkModeManager.init();
         }
     }
 
@@ -3913,7 +4003,8 @@ const AppClient = (() => {
         citasView: null,
         pagosView: null,
         profileView: null,
-        loyaltyManager: null
+        loyaltyManager: null,
+        darkModeManager: DarkModeManager   // F-14: Acceso global para debugging/extensibilidad
     };
 })();
 

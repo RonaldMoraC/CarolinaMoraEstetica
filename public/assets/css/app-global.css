@@ -345,6 +345,11 @@
     }
 }
 
+/* F-14: Dark Mode — Transición suave al alternar tema (evita flash abrupto) */
+html, body {
+    transition: background-color 300ms ease-in-out, color 200ms ease-in-out;
+}
+
 /* Dark mode overrides */
 .dark .tab-btn.active {
     background: rgba(255, 255, 255, 0.05);
