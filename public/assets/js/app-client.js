@@ -1810,6 +1810,22 @@ class CitasView {
                     const starsStr = '⭐'.repeat(Math.min(5, Math.max(1, parseInt(appt.rating_score, 10))));
                     ratedBadge.innerHTML = `<span>${starsStr}</span> <span class="text-[11px] text-slate-600 dark:text-slate-300">(${escapeHtml(String(appt.rating_score))}/5 Calificado)</span>`;
                     actionsDiv.appendChild(ratedBadge);
+
+                    // F-13: Botón para compartir reseña en redes sociales
+                    const shareBtn = document.createElement('button');
+                    shareBtn.className = 'px-3 py-1.5 bg-brand-gold/15 hover:bg-brand-gold text-brand-gold hover:text-white text-xs font-semibold rounded-xl transition flex items-center gap-1.5 shadow-sm cursor-pointer';
+                    shareBtn.innerHTML = `
+                        <svg class="w-3.5 h-3.5 fill-none stroke-current" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/></svg>
+                        <span>Compartir</span>
+                    `;
+                    shareBtn.title = 'Compartir tu reseña en redes sociales';
+                    shareBtn.addEventListener('click', () => this.openShareReviewModal({
+                        appointmentId: id,
+                        serviceName: displayName,
+                        score: parseInt(appt.rating_score, 10),
+                        comments: appt.rating_comments || ''
+                    }));
+                    actionsDiv.appendChild(shareBtn);
                 } else {
                     const rateBtn = document.createElement('button');
                     rateBtn.className = 'px-4 py-2 bg-brand-gold/15 hover:bg-brand-gold text-brand-gold hover:text-white text-xs font-semibold rounded-xl transition flex items-center gap-1.5 shadow-sm';
@@ -1919,6 +1935,16 @@ class CitasView {
                             // Recargar citas para reflejar inmediatamente la reseña registrada
                             this.citasLoaded = false;
                             await this.loadAppointments();
+
+                            // F-13: Desplegar modal celebratorio para compartir reseña en redes
+                            setTimeout(() => {
+                                this.openShareReviewModal({
+                                    appointmentId: appointmentId,
+                                    serviceName: serviceName,
+                                    score: selectedScore,
+                                    comments: comments || ''
+                                });
+                            }, 350);
                         } catch (err) {
                             this.alerts.error(err.message || 'Error al registrar calificación.');
                         }
@@ -1959,6 +1985,235 @@ class CitasView {
             });
             updateStars(5);
         }, 100);
+    }
+
+    /**
+     * F-13: Modal de difusión y copywriting persuasivo para compartir reseñas en redes sociales
+     */
+    openShareReviewModal({ appointmentId, serviceName, score = 5, comments = '' }) {
+        const safeServiceName = serviceName || 'Tratamiento de Bienestar';
+        const numScore = Math.min(5, Math.max(1, parseInt(score, 10) || 5));
+        const starsStr = '⭐'.repeat(numScore);
+
+        // Calcular URL limpia de la estética respetando basePath / host
+        const currentPath = window.location.pathname;
+        const segments = currentPath.split('/').filter(Boolean);
+        const projectIdx = segments.indexOf('CarolinaMoraEstetica');
+        const projectRoot = projectIdx !== -1 ? '/' + segments.slice(0, projectIdx + 1).join('/') : '';
+        const shareUrl = window.location.origin + projectRoot + '/#servicios';
+
+        // 3 Estilos de copy persuasivo diseñados para hacer quedar bien a la clienta y a la estética
+        const copyTemplates = {
+            glow: `Dedicarse tiempo a una misma nunca es un gasto, ¡es la mejor inversión! ✨ Hoy viví una experiencia maravillosa con mi tratamiento de ${safeServiceName} en Carolina Mora Estética. Salí completamente renovada, feliz con los resultados y con una atención insuperable ${starsStr}. Si sientes que ya te hace falta un espacio para consentirte y desconectar, te súper recomiendo agendar tu cita aquí: ${shareUrl}`,
+            premium: `Cuando encuentras un lugar donde la excelencia, el detalle y el profesionalismo se notan desde el primer minuto, hay que recomendarlo 💎. Mi sesión de ${safeServiceName} en Carolina Mora Estética superó todas mis expectativas ${starsStr}. A todas las que siempre me preguntan dónde me atiendo, les dejo el link directo de su app para que reserven su espacio: ${shareUrl}`,
+            express: `¡Totalmente enamorada de los resultados de mi ${safeServiceName} en Carolina Mora Estética! 🥰✨ Calidad 5 estrellas garantizada. Chicas, si quieren consentirse de verdad y salir radiantes, aquí pueden ver los servicios y agendar su turno: ${shareUrl}`
+        };
+
+        let currentStyle = 'glow';
+
+        const bodyHTML = `
+            <div class="space-y-4">
+                <!-- Banner de celebración y gratitud -->
+                <div class="p-3.5 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-cyan-500/10 border border-amber-300/40 dark:border-amber-700/30 rounded-2xl text-center space-y-1">
+                    <div class="text-xl">${starsStr}</div>
+                    <h4 class="text-sm font-bold text-slate-800 dark:text-white">
+                        ¡Tu opinión hace brillar a Carolina Mora!
+                    </h4>
+                    <p class="text-xs text-slate-600 dark:text-slate-300">
+                        Gracias por calificar tu tratamiento de <strong class="text-brand-gold">${escapeHtml(safeServiceName)}</strong>
+                    </p>
+                </div>
+
+                <!-- Selector interactivo de estilos de copy -->
+                <div>
+                    <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+                        ✨ Elige cómo recomendar tu experiencia:
+                    </label>
+                    <div class="grid grid-cols-3 gap-1.5" id="shareReviewStyleChips">
+                        <button type="button" data-style="glow" class="share-style-chip px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-center flex flex-col items-center justify-center gap-0.5 bg-brand-gold/15 text-brand-gold border-brand-gold shadow-sm cursor-pointer">
+                            <span class="text-xs">✨ Glow</span>
+                            <span class="text-[10px] opacity-80 font-normal">Amor Propio</span>
+                        </button>
+                        <button type="button" data-style="premium" class="share-style-chip px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-center flex flex-col items-center justify-center gap-0.5 border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer">
+                            <span class="text-xs">💎 VIP</span>
+                            <span class="text-[10px] opacity-80 font-normal">Exclusividad</span>
+                        </button>
+                        <button type="button" data-style="express" class="share-style-chip px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-center flex flex-col items-center justify-center gap-0.5 border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer">
+                            <span class="text-xs">💬 Express</span>
+                            <span class="text-[10px] opacity-80 font-normal">Directo</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Caja de texto editable con preview del mensaje -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                            Mensaje para tus redes:
+                        </label>
+                        <button type="button" id="btnCopyShareText" class="text-[11px] font-semibold text-brand-cyan hover:text-brand-cyanHover transition flex items-center gap-1 cursor-pointer">
+                            <svg class="w-3.5 h-3.5 fill-none stroke-current" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+                            <span>Copiar mensaje</span>
+                        </button>
+                    </div>
+                    <textarea id="shareReviewCustomText" rows="4" class="app-input w-full p-3 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-800 dark:text-slate-100 text-xs resize-none font-sans leading-relaxed focus:outline-none focus:ring-2 focus:ring-brand-gold/30">${escapeHtml(copyTemplates.glow)}</textarea>
+                    <p class="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
+                        💡 Puedes editar o personalizar el texto antes de compartirlo.
+                    </p>
+                </div>
+
+                <!-- Botones de Difusión Multicanal -->
+                <div>
+                    <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+                        Compartir directamente en:
+                    </label>
+                    <div class="grid grid-cols-2 gap-2">
+                        <!-- WhatsApp -->
+                        <button type="button" id="btnShareWhatsApp" class="py-2.5 px-3 bg-emerald-500 hover:bg-emerald-600 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-2 transition shadow-sm cursor-pointer">
+                            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981z"/></svg>
+                            <span>WhatsApp</span>
+                        </button>
+
+                        <!-- Compartir Nativo (Web Share API) -->
+                        <button type="button" id="btnShareNative" class="py-2.5 px-3 bg-brand-cyan hover:bg-brand-cyanHover text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-2 transition shadow-sm cursor-pointer">
+                            <svg class="w-4 h-4 fill-none stroke-current" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/></svg>
+                            <span>Más Opciones</span>
+                        </button>
+
+                        <!-- Facebook -->
+                        <button type="button" id="btnShareFacebook" class="py-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-2 transition shadow-sm cursor-pointer">
+                            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
+                            <span>Facebook</span>
+                        </button>
+
+                        <!-- X / Twitter -->
+                        <button type="button" id="btnShareTwitter" class="py-2.5 px-3 bg-slate-900 hover:bg-black text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-2 transition shadow-sm cursor-pointer">
+                            <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+                            <span>X (Twitter)</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        this.modal.open({
+            title: '<i class="fas fa-heart text-rose-500 mr-2"></i>Recomendar Experiencia',
+            body: bodyHTML,
+            buttons: [
+                {
+                    label: 'Listo, cerrar',
+                    class: 'px-5 py-2 border-2 border-slate-300 dark:border-white/20 text-slate-600 dark:text-slate-300 text-sm font-semibold rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer'
+                }
+            ]
+        });
+
+        setTimeout(() => {
+            const textarea = document.getElementById('shareReviewCustomText');
+            const chips = document.querySelectorAll('.share-style-chip');
+            const copyBtn = document.getElementById('btnCopyShareText');
+            const waBtn = document.getElementById('btnShareWhatsApp');
+            const nativeBtn = document.getElementById('btnShareNative');
+            const fbBtn = document.getElementById('btnShareFacebook');
+            const twBtn = document.getElementById('btnShareTwitter');
+
+            // Cambio interactivo de estilos de copy
+            chips.forEach(chip => {
+                chip.addEventListener('click', () => {
+                    const style = chip.getAttribute('data-style');
+                    currentStyle = style;
+
+                    chips.forEach(c => {
+                        c.className = 'share-style-chip px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-center flex flex-col items-center justify-center gap-0.5 border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer';
+                    });
+                    chip.className = 'share-style-chip px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-center flex flex-col items-center justify-center gap-0.5 bg-brand-gold/15 text-brand-gold border-brand-gold shadow-sm cursor-pointer';
+
+                    if (textarea && copyTemplates[style]) {
+                        textarea.value = copyTemplates[style];
+                    }
+                });
+            });
+
+            // Función para obtener texto actual
+            const getShareText = () => textarea ? textarea.value.trim() : copyTemplates[currentStyle];
+
+            // Copiar al portapapeles con feedback accesible
+            if (copyBtn) {
+                copyBtn.addEventListener('click', async () => {
+                    const text = getShareText();
+                    try {
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                            await navigator.clipboard.writeText(text);
+                        } else {
+                            const ta = document.createElement('textarea');
+                            ta.value = text;
+                            document.body.appendChild(ta);
+                            ta.select();
+                            document.execCommand('copy');
+                            document.body.removeChild(ta);
+                        }
+                        this.alerts.success('¡Mensaje copiado al portapapeles!');
+                        const origHtml = copyBtn.innerHTML;
+                        copyBtn.innerHTML = '<span class="text-emerald-500 font-bold">✓ ¡Copiado!</span>';
+                        setTimeout(() => { copyBtn.innerHTML = origHtml; }, 2500);
+                    } catch (e) {
+                        this.alerts.error('No se pudo copiar el texto.');
+                    }
+                });
+            }
+
+            // WhatsApp
+            if (waBtn) {
+                waBtn.addEventListener('click', () => {
+                    const text = getShareText();
+                    const waUrl = 'https://api.whatsapp.com/send?text=' + encodeURIComponent(text);
+                    window.open(waUrl, '_blank', 'noopener,noreferrer');
+                });
+            }
+
+            // Web Share API
+            if (nativeBtn) {
+                nativeBtn.addEventListener('click', async () => {
+                    const text = getShareText();
+                    if (navigator.share) {
+                        try {
+                            await navigator.share({
+                                title: 'Experiencia en Carolina Mora Estética',
+                                text: text,
+                                url: shareUrl
+                            });
+                            this.alerts.success('¡Gracias por compartir!');
+                        } catch (err) {
+                            if (err.name !== 'AbortError') {
+                                console.warn('Web Share falló', err);
+                            }
+                        }
+                    } else {
+                        // Fallback si el navegador no soporta Web Share API
+                        if (copyBtn) copyBtn.click();
+                        this.alerts.info('Usa WhatsApp, Facebook o copia el mensaje para compartir en tu app favorita.');
+                    }
+                });
+            }
+
+            // Facebook
+            if (fbBtn) {
+                fbBtn.addEventListener('click', () => {
+                    const text = getShareText();
+                    const fbUrl = 'https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(shareUrl) + '&quote=' + encodeURIComponent(text);
+                    window.open(fbUrl, '_blank', 'noopener,noreferrer,width=600,height=500');
+                });
+            }
+
+            // Twitter / X
+            if (twBtn) {
+                twBtn.addEventListener('click', () => {
+                    const text = getShareText();
+                    const tweetText = text.length > 250 ? text.substring(0, 240) + '...' : text;
+                    const twUrl = 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(tweetText) + '&hashtags=CarolinaMoraEstetica,Belleza,Estetica';
+                    window.open(twUrl, '_blank', 'noopener,noreferrer,width=600,height=500');
+                });
+            }
+        }, 120);
     }
 
     cancelAppointment(id) {
@@ -2290,7 +2545,13 @@ class CitasView {
             const starsStr = '⭐'.repeat(Math.min(5, Math.max(1, stars)));
             ratingSection = `
                 <div class="p-3 bg-amber-50 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-900/40 rounded-xl">
-                    <p class="text-[10px] uppercase tracking-wider font-bold text-slate-400 mb-1">Tu Calificación</p>
+                    <div class="flex items-center justify-between mb-1">
+                        <p class="text-[10px] uppercase tracking-wider font-bold text-slate-400">Tu Calificación</p>
+                        <button type="button" class="text-[11px] font-semibold text-brand-gold hover:underline flex items-center gap-1 cursor-pointer" id="btnShareFromDetailBadge">
+                            <svg class="w-3 h-3 fill-none stroke-current" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/></svg>
+                            <span>Compartir</span>
+                        </button>
+                    </div>
                     <div class="flex items-center gap-2">
                         <span class="text-base">${starsStr}</span>
                         <span class="text-xs font-semibold text-amber-600">${escapeHtml(String(appt.rating_score))}/5</span>
@@ -2403,13 +2664,45 @@ class CitasView {
         if ((status === 'completed' || status === 'completada') && !appt.rating_score) {
             buttons.push({
                 label: '⭐ Calificar',
-                class: 'px-4 py-2 bg-amber-500 text-white font-semibold text-sm rounded-xl hover:bg-amber-600 transition',
+                class: 'px-4 py-2 bg-amber-500 text-white font-semibold text-sm rounded-xl hover:bg-amber-600 transition cursor-pointer',
                 onClick: () => { this.modal.close(); this.openRatingModal(id, appt.service_name || 'el servicio'); },
                 close: false
             });
         }
 
+        if ((status === 'completed' || status === 'completada') && appt.rating_score) {
+            buttons.push({
+                label: '📢 Compartir Reseña',
+                class: 'px-4 py-2 bg-brand-gold text-white font-semibold text-sm rounded-xl hover:brightness-110 transition shadow-sm cursor-pointer',
+                onClick: () => {
+                    this.modal.close();
+                    this.openShareReviewModal({
+                        appointmentId: id,
+                        serviceName: appt.service_name || 'el servicio',
+                        score: parseInt(appt.rating_score, 10),
+                        comments: appt.rating_comments || ''
+                    });
+                },
+                close: false
+            });
+        }
+
         this.modal.open({ title: 'Ficha de Cita', body: bodyHTML, buttons });
+
+        setTimeout(() => {
+            const shareFromBadge = document.getElementById('btnShareFromDetailBadge');
+            if (shareFromBadge) {
+                shareFromBadge.addEventListener('click', () => {
+                    this.modal.close();
+                    this.openShareReviewModal({
+                        appointmentId: id,
+                        serviceName: appt.service_name || 'el servicio',
+                        score: parseInt(appt.rating_score, 10),
+                        comments: appt.rating_comments || ''
+                    });
+                });
+            }
+        }, 100);
     }
 }
 
