@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\IAM\Http;
 
-use App\Infrastructure\Shared\Security\JwtTokenManager;
+use App\Application\IAM\Authenticate\TokenManagerInterface;
 use App\Infrastructure\Shared\Helpers\ResponseHelper;
 use App\Infrastructure\Shared\Errors\GlobalExceptionHandler;
 use PDO;
@@ -22,13 +22,13 @@ use PDO;
 final class RefreshTokenController
 {
     public function __construct(
-        private JwtTokenManager $jwtTokenManager,
+        private TokenManagerInterface $jwtTokenManager,
         private PDO $pdo
     ) {}
 
     public function handle(array $params): void
     {
-        // 1. Extraer token existente desde cabecera Authorization o cookie
+        // 1. Extraer token existente desde cabecera Authorization, cookie o body JSON (Skill 10)
         $token = null;
         $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
 
@@ -36,6 +36,12 @@ final class RefreshTokenController
             $token = $matches[1];
         } elseif (!empty($_COOKIE['auth_token'])) {
             $token = (string) $_COOKIE['auth_token'];
+        } else {
+            $rawInput = (string) file_get_contents('php://input');
+            $body = json_decode($rawInput, true);
+            if (is_array($body) && !empty($body['token'])) {
+                $token = trim((string) $body['token']);
+            }
         }
 
         if (!$token) {
@@ -50,21 +56,21 @@ final class RefreshTokenController
         }
 
         try {
-            // 2. Validar firma y vigencia del token actual
-            $claims = $this->jwtTokenManager->validate($token);
+            // 2. Validar firma criptográfica e integridad del token permitiendo expiración reciente (Skill 1)
+            $claims = $this->jwtTokenManager->validate($token, allowExpired: true);
             $userId = (int) ($claims['user_id'] ?? 0);
 
             if ($userId <= 0) {
                 throw new \RuntimeException('Identificador de usuario ausente en el token.', 401);
             }
 
-            // 3. Verificar en la base de datos que el usuario siga activo
-            $stmt = $this->pdo->prepare('SELECT user_id, is_active FROM user WHERE user_id = :uid LIMIT 1');
+            // 3. Verificar en la base de datos que el usuario siga activo (Skill 10: Prepared Statement)
+            $stmt = $this->pdo->prepare('SELECT user_id, account_status FROM `user` WHERE user_id = :uid LIMIT 1');
             $stmt->bindValue(':uid', $userId, PDO::PARAM_INT);
             $stmt->execute();
             $userRow = $stmt->fetch(PDO::FETCH_ASSOC);
 
-            if (!$userRow || (int) $userRow['is_active'] !== 1) {
+            if (!$userRow || ($userRow['account_status'] ?? '') !== 'ACTIVE') {
                 throw new \RuntimeException('El usuario no existe o se encuentra desactivado.', 401);
             }
 

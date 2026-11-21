@@ -26,6 +26,7 @@ use App\Infrastructure\Catalog\Http\AdminServicesController;
 use App\Infrastructure\Catalog\Http\CreateServiceController;
 use App\Infrastructure\Catalog\Http\UpdateServiceController;
 use App\Infrastructure\Catalog\Http\GetCategoriesController;
+use App\Infrastructure\Catalog\Http\GetBranchesController;
 use App\Infrastructure\Catalog\Http\GetProfessionalsByServiceController;
 use App\Infrastructure\Staffing\Http\GetProfessionalsController;
 use App\Infrastructure\Notification\Http\PushSubscriptionController;
@@ -192,6 +193,7 @@ $router->group('/api/v1/catalog/services', function(Router $r) {
 }, [AuthMiddleware::class]);
 
 $router->get('/api/v1/catalog/categories', [GetCategoriesController::class, 'handle']);
+$router->get('/api/v1/catalog/branches', [GetBranchesController::class, 'handle']);
 
 // --- RUTAS CRM / RATINGS ---
 $router->get('/api/v1/crm/ratings', [RatingController::class, 'getRatings']);

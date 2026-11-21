@@ -23,7 +23,8 @@ interface TokenManagerInterface
      * Valida el token y devuelve el payload decodificado.
      *
      * @param string $token
+     * @param bool   $allowExpired Si es true, valida la firma pero no lanza excepción por expiración.
      * @return array<string, mixed>
      */
-    public function validate(string $token): array;
+    public function validate(string $token, bool $allowExpired = false): array;
 }

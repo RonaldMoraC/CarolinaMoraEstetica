@@ -177,16 +177,24 @@ class ApiClient {
 
     async tryRefreshToken() {
         try {
+            const currentToken = this.getToken();
+            const headers = { 'Content-Type': 'application/json' };
+            if (currentToken) {
+                headers['Authorization'] = 'Bearer ' + currentToken;
+            }
+
             const response = await fetch(this.baseUrl + '/auth/refresh', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: headers,
+                body: JSON.stringify({ token: currentToken || '' }),
                 credentials: 'include' // Envía la cookie HTTP-Only con el Refresh Token
             });
 
             if (response.ok) {
                 const data = await response.json();
-                if (data && data.access_token) {
-                    localStorage.setItem('auth_token', data.access_token);
+                const newToken = data?.data?.access_token || data?.access_token || data?.token || data?.data?.token;
+                if (newToken) {
+                    localStorage.setItem('auth_token', newToken);
                     return true;
                 }
             }
@@ -410,6 +418,10 @@ class CatalogView {
         this.currentProfessional = 'todos';
         this.allProfessionals = [];
         this.professionalsLoaded = false;
+        // Sucursales activas (CRÍTICO-06: branch_id dinámico)
+        this.branches = [];
+        this.selectedBranchId = 1;
+        this.branchesLoaded = false;
         // F-09: Cache en memoria para detalles de servicio — evita llamadas redundantes a la API
         this.serviceDetailsCache = {};
 
@@ -503,6 +515,27 @@ class CatalogView {
         }
     }
 
+    // CRÍTICO-06: Carga las sucursales / sedes activas para reservas dinámicas
+    async loadBranches() {
+        if (this.branchesLoaded) return this.branches;
+
+        try {
+            const result = await this.api.get('/catalog/branches');
+            const branches = Array.isArray(result) ? result : (result.data || []);
+            if (Array.isArray(branches) && branches.length > 0) {
+                this.branches = branches;
+                this.selectedBranchId = branches[0].branch_id || 1;
+                this.branchesLoaded = true;
+            }
+            return this.branches;
+        } catch (error) {
+            console.warn('No fue posible cargar sucursales:', error);
+            this.branches = [{ branch_id: 1, name: 'Carolina Mora Estética y SPA' }];
+            this.selectedBranchId = 1;
+            return this.branches;
+        }
+    }
+
     async load() {
         const grid = document.getElementById('servicesGrid');
         if (this.catalogLoaded) return;
@@ -511,10 +544,11 @@ class CatalogView {
         grid.appendChild(createSpinner());
 
         try {
-            // F-12: Cargar categorías y especialistas en paralelo
+            // Cargar categorías, especialistas y sucursales en paralelo
             await Promise.all([
                 this.loadCategories(),
-                this.loadProfessionals()
+                this.loadProfessionals(),
+                this.loadBranches()
             ]);
 
             const result = await this.api.get('/catalog/services');
@@ -1116,6 +1150,22 @@ class CatalogView {
             </div>
         `;
 
+        // CRÍTICO-06: Sección de Sucursal / Sede dinámica
+        const branches = this.branches && this.branches.length > 0 ? this.branches : [{ branch_id: 1, name: 'Carolina Mora Estética y SPA' }];
+        const branchSectionHTML = branches.length > 1 ? `
+            <div>
+                <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">Sede / Sucursal</label>
+                <select id="bookingBranchSelect" class="app-input w-full px-4 py-2.5 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-slate-700 dark:text-slate-300 text-sm font-medium">
+                    ${branches.map(b => `<option value="${b.branch_id}" ${b.branch_id === this.selectedBranchId ? 'selected' : ''}>${escapeHtml(b.name || 'Sede ' + b.branch_id)}</option>`).join('')}
+                </select>
+            </div>
+        ` : `
+            <div class="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                <i class="fas fa-map-marker-alt text-brand-cyan"></i>
+                <span>Sede: <strong class="text-slate-700 dark:text-slate-200">${escapeHtml(branches[0]?.name || 'Carolina Mora Estética y SPA')}</strong></span>
+            </div>
+        `;
+
         const bodyHTML = `
             <div class="space-y-4">
                 <div class="flex items-center gap-3 p-3 bg-brand-cyanLight dark:bg-brand-cyanLight/10 rounded-xl border border-brand-cyan/20">
@@ -1139,6 +1189,7 @@ class CatalogView {
                         </div>
                     </div>
                 </div>
+                ${branchSectionHTML}
                 ${professionalsHTML}
                 ${dateSectionHTML}
                 <div>
@@ -1180,6 +1231,18 @@ class CatalogView {
             body: bodyHTML,
             buttons: modalButtons
         });
+
+        // Configurar listener para selección de sucursal (CRÍTICO-06)
+        const branchSelect = document.getElementById('bookingBranchSelect');
+        if (branchSelect) {
+            branchSelect.addEventListener('change', () => {
+                this.selectedBranchId = parseInt(branchSelect.value, 10) || 1;
+                if (this.selectedProfessionalId) {
+                    const dateInput = document.getElementById('bookingDate');
+                    this.loadAvailableSlots(this.selectedProfessionalId, dateInput ? dateInput.value : '', this.currentServiceDuration);
+                }
+            });
+        }
 
         // Configurar listener reactivo para cambio de fecha
         const dateInput = document.getElementById('bookingDate');
@@ -1342,7 +1405,8 @@ class CatalogView {
         `;
 
         try {
-            const endpoint = `/catalog/professionals/${profId}/schedules?date=${encodeURIComponent(date)}&duration=${duration || 30}&branch_id=1`;
+            const branchId = this.selectedBranchId || 1;
+            const endpoint = `/catalog/professionals/${profId}/schedules?date=${encodeURIComponent(date)}&duration=${duration || 30}&branch_id=${branchId}`;
             const response = await this.api.get(endpoint);
             const dataObj = response.data || response;
 
@@ -1491,7 +1555,7 @@ class CatalogView {
             const result = await this.api.post('/booking/appointments', {
                 service_id: serviceId,
                 professional_profile_id: this.selectedProfessionalId,
-                branch_id: 1,
+                branch_id: this.selectedBranchId || 1,
                 scheduled_date: scheduledDate,
                 scheduled_time: scheduledTime,
                 notes: notesVal
@@ -2274,6 +2338,7 @@ class CitasView {
         const duration = (apptData && apptData.duration_minutes) ? parseInt(apptData.duration_minutes, 10) : 30;
         const serviceName = (apptData && (apptData.service_name || apptData.servicio_nombre || apptData.service)) || 'el servicio';
         const professionalId = (apptData && (apptData.professional_profile_id || apptData.professional_id)) || null;
+        const branchId = (apptData && (apptData.branch_id || apptData.branch)) || (window.AppClient && window.AppClient.catalogView ? window.AppClient.catalogView.selectedBranchId : 1) || 1;
 
         const today = new Date();
         const minDate = today.toISOString().split('T')[0]; // min: hoy
@@ -2417,7 +2482,7 @@ class CitasView {
             `;
 
             try {
-                const endpoint = `/catalog/professionals/${professionalId}/schedules?date=${encodeURIComponent(date)}&duration=${duration}&branch_id=1`;
+                const endpoint = `/catalog/professionals/${professionalId}/schedules?date=${encodeURIComponent(date)}&duration=${duration}&branch_id=${branchId}`;
                 const response = await this.api.get(endpoint);
                 const dataObj = response.data || response;
 

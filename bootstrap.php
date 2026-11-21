@@ -530,6 +530,11 @@ $lazyContainer = new class($logFilePath, $isProduction) {
                     $this->get(\App\Infrastructure\Catalog\Persistence\PdoCategoryRepository::class)
                 ),
 
+            \App\Infrastructure\Catalog\Http\GetBranchesController::class =>
+                new \App\Infrastructure\Catalog\Http\GetBranchesController(
+                    $this->get(\App\Domain\Catalog\Repositories\BranchRepositoryInterface::class)
+                ),
+
             \App\Infrastructure\Catalog\Http\GetProfessionalsByServiceController::class =>
                 new \App\Infrastructure\Catalog\Http\GetProfessionalsByServiceController(
                     $this->get(\App\Application\Catalog\GetProfessionalsByService\GetProfessionalsByServiceUseCase::class)

@@ -40,7 +40,7 @@ final class JwtTokenManager implements TokenManagerInterface
         return "{$base64UrlHeader}.{$base64UrlPayload}.{$base64UrlSignature}";
     }
 
-    public function validate(string $token): array
+    public function validate(string $token, bool $allowExpired = false): array
     {
         $parts = explode('.', $token);
         if (count($parts) !== 3) {
@@ -55,9 +55,17 @@ final class JwtTokenManager implements TokenManagerInterface
         }
 
         $payloadData = json_decode($this->base64UrlDecode($payload), true);
+        if (!is_array($payloadData)) {
+            throw new \RuntimeException("Payload de token corrupto o malformado.", 401);
+        }
         
-        if (isset($payloadData['exp']) && $payloadData['exp'] < time()) {
-            throw new \RuntimeException("El token ha expirado.", 401);
+        if (isset($payloadData['exp'])) {
+            if (!$allowExpired && $payloadData['exp'] < time()) {
+                throw new \RuntimeException("El token ha expirado.", 401);
+            }
+            if ($allowExpired && $payloadData['exp'] < (time() - (30 * 86400))) {
+                throw new \RuntimeException("El token ha superado la ventana máxima de renovación.", 401);
+            }
         }
 
         return $payloadData;
