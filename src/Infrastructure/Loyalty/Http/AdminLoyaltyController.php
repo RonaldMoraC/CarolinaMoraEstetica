@@ -144,7 +144,12 @@ class AdminLoyaltyController
 
     private function isAuthorized(array $params): bool
     {
-        $role = (string)($params['auth_user']['role'] ?? '');
+        $role = (string)(
+            $params['auth_user']['role']
+            ?? $params['auth_user']['role_code']
+            ?? $_COOKIE['user_role']
+            ?? ''
+        );
         return in_array($role, self::ALLOWED_ROLES, true);
     }
 

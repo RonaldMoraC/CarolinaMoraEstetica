@@ -269,7 +269,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return matches ? decodeURIComponent(matches[1]) : null;
     }
 
-    const authToken = getCookie('auth_token') || localStorage.getItem('token') || '';
+    const authToken = localStorage.getItem('auth_token') || getCookie('auth_token') || localStorage.getItem('token') || '';
 
     // Cargar Tiers desde API
     async function fetchTiers() {
@@ -281,19 +281,25 @@ document.addEventListener('DOMContentLoaded', () => {
                 </div>
             `;
 
-            const res = await fetch('/CarolinaMoraEstetica/api/v1/admin/loyalty/tiers', {
-                headers: {
-                    'Authorization': 'Bearer ' + authToken,
-                    'Accept': 'application/json'
-                }
-            });
+            let json;
+            if (window.adminApi) {
+                json = await window.adminApi.get('/admin/loyalty/tiers');
+            } else {
+                const apiBase = window.location.pathname.substring(0, window.location.pathname.indexOf('/views/admin')) || '/CarolinaMoraEstetica';
+                const res = await fetch(`${apiBase}/api/v1/admin/loyalty/tiers`, {
+                    headers: {
+                        'Authorization': 'Bearer ' + authToken,
+                        'Accept': 'application/json'
+                    }
+                });
 
-            if (!res.ok) {
-                const err = await res.json().catch(() => ({}));
-                throw new Error(err.detail || 'No se pudieron recuperar los niveles de fidelidad.');
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || 'No se pudieron recuperar los niveles de fidelidad.');
+                }
+                json = await res.json();
             }
 
-            const json = await res.json();
             tiersData = json.data?.tiers || [];
             renderTiers(tiersData);
             updateStats(tiersData);
@@ -433,19 +439,24 @@ document.addEventListener('DOMContentLoaded', () => {
         btnSave.textContent = 'Guardando...';
 
         try {
-            const res = await fetch(`/CarolinaMoraEstetica/api/v1/admin/loyalty/tiers/\${tierId}`, {
-                method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': 'Bearer ' + authToken,
-                    'Accept': 'application/json'
-                },
-                body: JSON.stringify(payload)
-            });
+            if (window.adminApi) {
+                await window.adminApi.put(`/admin/loyalty/tiers/\${tierId}`, payload);
+            } else {
+                const apiBase = window.location.pathname.substring(0, window.location.pathname.indexOf('/views/admin')) || '/CarolinaMoraEstetica';
+                const res = await fetch(`\${apiBase}/api/v1/admin/loyalty/tiers/\${tierId}`, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer ' + authToken,
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify(payload)
+                });
 
-            if (!res.ok) {
-                const err = await res.json().catch(() => ({}));
-                throw new Error(err.detail || 'Error al actualizar el escalafón.');
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || 'Error al actualizar el escalafón.');
+                }
             }
 
             closeModal();

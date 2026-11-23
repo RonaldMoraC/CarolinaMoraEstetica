@@ -38,22 +38,24 @@ final class ProfessionalServiceController
             return;
         }
 
-        // Obtener el ID del usuario autenticado para auditoría (Skill 10)
+        // Obtener el ID del usuario autenticado para auditoría en operaciones de mutación (Skill 10)
         $authUser = $params['auth_user'] ?? null;
         $actorId = (int) ($authUser['user_id'] ?? 0);
-        if ($actorId === 0) {
+        $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+
+        if ($method === 'POST' && $actorId === 0) {
             GlobalExceptionHandler::emitRfc7807Response(
                 401,
                 'https://carolinamoraestetica.com/errors/unauthorized',
                 'Sesión no válida',
-                'No se pudo identificar al usuario autenticado para la auditoría.',
+                'No se pudo identificar al usuario autenticado para registrar la auditoría.',
                 $_SERVER['REQUEST_URI']
             );
             return;
         }
 
         try {
-            match ($_SERVER['REQUEST_METHOD']) {
+            match ($method) {
                 'GET' => $this->getServices($professionalId),
                 'POST' => $this->assignServices($professionalId, $actorId),
                 default => GlobalExceptionHandler::emitRfc7807Response(

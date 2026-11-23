@@ -24,9 +24,41 @@ interface StaffingRepositoryInterface
     public function saveSchedule(WorkSchedule $schedule): void;
 
     /**
+     * Alias de compatibilidad para persistir una malla horaria ordinaria.
+     */
+    public function saveWorkSchedule(WorkSchedule $schedule): void;
+
+    /**
+     * Elimina las mallas horarias existentes de un profesional en una sucursal determinada.
+     */
+    public function deleteWorkSchedules(int $professionalId, int $branchId): void;
+
+    /**
      * Persiste una excepción o bloqueo extraordinario.
      */
     public function saveException(ScheduleException $exception): void;
+
+    /**
+     * Alias de compatibilidad para persistir una excepción o bloqueo extraordinario.
+     */
+    public function saveScheduleException(ScheduleException $exception): void;
+
+    /**
+     * Recupera todas las excepciones de un profesional ordenadas cronológicamente.
+     * @return array<int, array<string, mixed>>
+     */
+    public function findExceptionsByProfessional(int $professionalId): array;
+
+    /**
+     * Elimina una excepción de horario por su ID único.
+     */
+    public function deleteExceptionById(int $exceptionId): bool;
+
+    /**
+     * Obtiene el perfil operativo del profesional por su ID.
+     * @return array<string, mixed>|null
+     */
+    public function findProfessionalProfileById(int $professionalId): ?array;
 
     /**
      * Recupera todos los horarios activos de un profesional para una sucursal.

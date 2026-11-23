@@ -54,6 +54,15 @@ final class UserController
 
     private function listUsers(): void
     {
+        $roleFilter = isset($_GET['role']) ? strtolower(trim((string)$_GET['role'])) : '';
+        $whereClause = '';
+
+        if ($roleFilter === 'staff') {
+            $whereClause = "WHERE r.role_code IN ('SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPCIONIST')";
+        } elseif ($roleFilter === 'client') {
+            $whereClause = "WHERE r.role_code = 'CLIENT'";
+        }
+
         // Join con user_role y role, uso de account_status (Skill 12)
         $sql = "SELECT u.user_id, u.email, u.auth_phone,
                        (CASE WHEN u.account_status = 'ACTIVE' THEN 1 ELSE 0 END) as is_active,
@@ -62,6 +71,7 @@ final class UserController
                 FROM user u
                 LEFT JOIN user_role ur ON u.user_id = ur.user_id
                 LEFT JOIN role r ON ur.role_id = r.role_id
+                {$whereClause}
                 ORDER BY u.user_id DESC";
 
         $stmt  = $this->pdo->query($sql);
@@ -126,7 +136,18 @@ final class UserController
 
             // Asignar rol solo si vino en el payload
             if (isset($input['role'])) {
-                $this->assignRoleUseCase->execute($id, (string)$input['role']);
+                $roleCode = strtoupper(trim((string)$input['role']));
+                $this->assignRoleUseCase->execute($id, $roleCode);
+
+                // Si se asigna rol técnico o de gestión, sincronizar con professional_profile
+                if (in_array($roleCode, ['ESPECIALIST', 'MANAGER', 'SUPER_ADMIN'], true)) {
+                    $stmtProf = $this->pdo->prepare(
+                        "INSERT INTO professional_profile (professional_profile_id, operational_status)
+                         VALUES (?, 'ACTIVE')
+                         ON DUPLICATE KEY UPDATE operational_status = 'ACTIVE'"
+                    );
+                    $stmtProf->execute([$id]);
+                }
             }
 
             // Upsert client_profile para garantizar integridad referencial (Skill 10/12)
@@ -160,6 +181,16 @@ final class UserController
 
             $this->assignRoleUseCase->execute($newId, $roleCode);
 
+            // Si es un especialista o administrador, asegurar registro en professional_profile
+            if (in_array(strtoupper($roleCode), ['ESPECIALIST', 'MANAGER', 'SUPER_ADMIN'], true)) {
+                $stmtProf = $this->pdo->prepare(
+                    "INSERT INTO professional_profile (professional_profile_id, operational_status)
+                     VALUES (?, 'ACTIVE')
+                     ON DUPLICATE KEY UPDATE operational_status = 'ACTIVE'"
+                );
+                $stmtProf->execute([$newId]);
+            }
+
             // birth_date es NOT NULL en el DDL físico
             $stmt = $this->pdo->prepare(
                 "INSERT INTO client_profile (client_profile_id, birth_date) VALUES (?, '1990-01-01')"
@@ -172,14 +203,26 @@ final class UserController
 
     private function patchUser(?int $id): void
     {
-        if (!$id) return;
+        if (!$id) {
+            ResponseHelper::json(400, false, 'ID de usuario no proporcionado');
+            return;
+        }
+
         $input = json_decode((string)file_get_contents('php://input'), true);
         if (isset($input['is_active'])) {
             $status = (int)$input['is_active'] ? 'ACTIVE' : 'SUSPENDED';
             $stmt   = $this->pdo->prepare("UPDATE user SET account_status = ? WHERE user_id = ?");
             $stmt->execute([$status, $id]);
-            ResponseHelper::json(200, true, 'Estado actualizado');
+
+            // Sincronizar estado operacional del perfil profesional si existe
+            $stmtProf = $this->pdo->prepare("UPDATE professional_profile SET operational_status = ? WHERE professional_profile_id = ?");
+            $stmtProf->execute([$status, $id]);
+
+            ResponseHelper::json(200, true, 'Estado del usuario actualizado correctamente');
+            return;
         }
+
+        ResponseHelper::json(400, false, 'No se proporcionaron datos para actualizar');
     }
 
     private function methodNotAllowed(string $method): void

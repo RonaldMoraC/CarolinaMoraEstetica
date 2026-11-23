@@ -136,6 +136,18 @@ function initHorarios() {
 
     var profesionales    = [];
     var horariosActuales = {};
+    var currentBranchId  = 1;
+
+    // Intentar resolver dinámicamente la sucursal activa
+    if (api) {
+        api.get('/catalog/branches')
+            .then(function(res) {
+                if (res && res.success && Array.isArray(res.data) && res.data.length > 0) {
+                    currentBranchId = parseInt(res.data[0].branch_id) || 1;
+                }
+            })
+            .catch(function() {});
+    }
 
     /* ------------------------------------------------------------------
      * toggleDia — Habilita/deshabilita los inputs de tiempo de un día
@@ -290,8 +302,10 @@ function initHorarios() {
 
         api.get('/staffing/professionals/' + profesionalId + '/schedules')
             .then(function(res) {
-                if (res.success && res.data) {
-                    aplicarHorariosDesdeAPI(res.data);
+                var horarios = (res && res.data && res.data.schedules) ? res.data.schedules
+                             : (res && Array.isArray(res.data) ? res.data : []);
+                if (horarios.length > 0) {
+                    aplicarHorariosDesdeAPI(horarios);
                 } else {
                     usarHorariosFallback();
                 }
@@ -303,6 +317,8 @@ function initHorarios() {
             .finally(function() {
                 container.style.opacity = '1';
             });
+
+        cargarExcepciones(profesionalId);
     }
 
     function usarHorariosFallback() {
@@ -314,6 +330,102 @@ function initHorarios() {
             { day_of_week: 5, start_time: '08:00:00', end_time: '19:00:00' },
             { day_of_week: 6, start_time: '09:00:00', end_time: '16:00:00' },
         ]);
+    }
+
+    /* ------------------------------------------------------------------
+     * Excepciones de Horario — Carga y renderizado
+     * ------------------------------------------------------------------ */
+    function cargarExcepciones(profesionalId) {
+        var listaCont = document.getElementById('listaExcepciones');
+        if (!listaCont) return;
+
+        if (!api) {
+            listaCont.innerHTML = '<p class="text-muted" style="font-size: 0.85rem;">No hay excepciones registradas.</p>';
+            return;
+        }
+
+        api.get('/staffing/exceptions?professional_id=' + profesionalId)
+            .then(function(res) {
+                var excepciones = (res && res.data && res.data.exceptions) ? res.data.exceptions : [];
+                renderExcepciones(excepciones);
+            })
+            .catch(function(err) {
+                console.warn('[Horarios] Error cargando excepciones:', err.message);
+                listaCont.innerHTML = '<p class="text-muted" style="font-size: 0.85rem;">No fue posible cargar las excepciones.</p>';
+            });
+    }
+
+    function renderExcepciones(excepciones) {
+        var listaCont = document.getElementById('listaExcepciones');
+        if (!listaCont) return;
+        listaCont.innerHTML = '';
+
+        if (!excepciones || excepciones.length === 0) {
+            listaCont.innerHTML = '<p class="text-muted" style="font-size: 0.85rem;">Sin bloqueos ni excepciones para este especialista.</p>';
+            return;
+        }
+
+        var ul = document.createElement('ul');
+        ul.style.listStyle = 'none';
+        ul.style.padding = '0';
+        ul.style.margin = '0';
+        ul.style.display = 'flex';
+        ul.style.flexDirection = 'column';
+        ul.style.gap = '8px';
+
+        excepciones.forEach(function(exc) {
+            var li = document.createElement('li');
+            li.style.display = 'flex';
+            li.style.justifyContent = 'space-between';
+            li.style.alignItems = 'center';
+            li.style.padding = '8px 12px';
+            li.style.background = 'var(--bg-secondary, #f8fafc)';
+            li.style.borderRadius = '6px';
+            li.style.fontSize = '0.85rem';
+            li.style.border = '1px solid var(--border-color, #e2e8f0)';
+
+            var info = document.createElement('div');
+            var startDate = (exc.start_datetime || '').substring(0, 10);
+            var reasonBadge = exc.reason || 'PERSONAL_TIME';
+            info.innerHTML = '<strong>📅 ' + escapeHtml(startDate) + '</strong> <span class="badge" style="font-size: 0.75rem; margin-left: 6px;">' + escapeHtml(reasonBadge) + '</span>';
+
+            var btnDel = document.createElement('button');
+            btnDel.type = 'button';
+            btnDel.className = 'btn btn--outline btn--sm';
+            btnDel.style.padding = '2px 8px';
+            btnDel.style.color = '#ef4444';
+            btnDel.style.borderColor = '#ef4444';
+            btnDel.title = 'Eliminar excepción';
+            btnDel.textContent = '✕';
+            btnDel.onclick = function() {
+                eliminarExcepcion(exc.schedule_exception_id);
+            };
+
+            li.appendChild(info);
+            li.appendChild(btnDel);
+            ul.appendChild(li);
+        });
+
+        listaCont.appendChild(ul);
+    }
+
+    function eliminarExcepcion(exceptionId) {
+        if (!confirm('¿Confirma que desea eliminar este bloqueo de horario?')) return;
+        if (!api) return;
+
+        api.delete('/staffing/exceptions/' + exceptionId)
+            .then(function(res) {
+                if (res.success) {
+                    alerts.success('Bloqueo eliminado correctamente.');
+                    var profesionalId = document.getElementById('profesionalSelect').value;
+                    cargarExcepciones(profesionalId);
+                } else {
+                    alerts.error(res.message || 'Error al eliminar la excepción.');
+                }
+            })
+            .catch(function(err) {
+                alerts.error(err.message || 'Error al eliminar la excepción.');
+            });
     }
 
     /* ------------------------------------------------------------------
@@ -376,7 +488,7 @@ function initHorarios() {
 
         var payload = {
             professional_profile_id: parseInt(profesionalId),
-            branch_id: 1,
+            branch_id: currentBranchId,
             schedules: agenda
         };
 
@@ -419,6 +531,12 @@ function initHorarios() {
     };
 
     window.guardarExcepcion = function() {
+        var profesionalId = document.getElementById('profesionalSelect').value;
+        if (!profesionalId) {
+            alerts.error('Debe seleccionar un profesional primero.');
+            return;
+        }
+
         var fecha       = document.getElementById('excFecha').value;
         var descripcion = document.getElementById('excDescripcion').value.trim();
 
@@ -428,9 +546,10 @@ function initHorarios() {
         }
 
         var payload = {
-            branch_id:             1,
+            professional_id:       parseInt(profesionalId),
+            branch_id:             currentBranchId,
             holiday_date:          fecha,
-            description:           escapeHtml(descripcion),
+            description:           descripcion,
             block_entire_network:  document.getElementById('excGlobal').checked ? 1 : 0
         };
 
@@ -444,6 +563,7 @@ function initHorarios() {
             .then(function() {
                 alerts.success('Excepción registrada para el ' + fecha + '.');
                 cerrarModalExcepcion();
+                cargarExcepciones(profesionalId);
             })
             .catch(function(err) {
                 alerts.error(err.message || 'Error al registrar la excepción.');

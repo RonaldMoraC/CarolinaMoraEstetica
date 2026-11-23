@@ -50,6 +50,21 @@ final class PdoStaffingRepository implements StaffingRepositoryInterface
         $stmt->execute();
     }
 
+    public function saveWorkSchedule(WorkSchedule $schedule): void
+    {
+        $this->saveSchedule($schedule);
+    }
+
+    public function deleteWorkSchedules(int $professionalId, int $branchId): void
+    {
+        $stmt = $this->db->prepare(
+            "DELETE FROM work_schedule WHERE professional_profile_id = :prof_id AND branch_id = :branch_id"
+        );
+        $stmt->bindValue(':prof_id', $professionalId, PDO::PARAM_INT);
+        $stmt->bindValue(':branch_id', $branchId, PDO::PARAM_INT);
+        $stmt->execute();
+    }
+
     public function saveException(ScheduleException $exception): void
     {
         $sql = "INSERT INTO schedule_exception
@@ -62,6 +77,48 @@ final class PdoStaffingRepository implements StaffingRepositoryInterface
         $stmt->bindValue(':end', $exception->getTimeRange()->getEnd()->format('Y-m-d H:i:s'));
         $stmt->bindValue(':reason', $exception->getBlockingReason());
         $stmt->execute();
+    }
+
+    public function saveScheduleException(ScheduleException $exception): void
+    {
+        $this->saveException($exception);
+    }
+
+    public function findExceptionsByProfessional(int $professionalId): array
+    {
+        $sql = "SELECT schedule_exception_id, professional_profile_id, start_datetime, end_datetime, reason
+                FROM schedule_exception
+                WHERE professional_profile_id = :prof_id
+                ORDER BY start_datetime ASC";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->bindValue(':prof_id', $professionalId, PDO::PARAM_INT);
+        $stmt->execute();
+
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function deleteExceptionById(int $exceptionId): bool
+    {
+        $stmt = $this->db->prepare("DELETE FROM schedule_exception WHERE schedule_exception_id = :id");
+        $stmt->bindValue(':id', $exceptionId, PDO::PARAM_INT);
+        $stmt->execute();
+
+        return $stmt->rowCount() > 0;
+    }
+
+    public function findProfessionalProfileById(int $professionalId): ?array
+    {
+        $stmt = $this->db->prepare(
+            "SELECT professional_profile_id, operational_status
+             FROM professional_profile
+             WHERE professional_profile_id = :profId"
+        );
+        $stmt->bindValue(':profId', $professionalId, PDO::PARAM_INT);
+        $stmt->execute();
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return $row !== false ? $row : null;
     }
 
     public function findSchedulesByProfessional(int $professionalId, int $branchId): array

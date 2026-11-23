@@ -127,7 +127,9 @@ $router->group('/api/v1/staffing', function(Router $r) {
     $r->get('/professionals', [GetProfessionalsController::class, 'handle']);
     $r->get('/professionals/{id}/schedules', [GetSlotsController::class, 'handle']);
     $r->post('/schedules', [SaveScheduleController::class, 'handle']);
+    $r->get('/exceptions', [ScheduleExceptionController::class, 'handle']);
     $r->post('/exceptions', [ScheduleExceptionController::class, 'handle']);
+    $r->delete('/exceptions/{id}', [ScheduleExceptionController::class, 'handle']);
 }, [AuthMiddleware::class]);
 
 // Rutas Protegidas de Autenticación (perfil + logout)

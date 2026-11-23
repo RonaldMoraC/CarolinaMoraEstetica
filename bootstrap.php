@@ -554,7 +554,8 @@ $lazyContainer = new class($logFilePath, $isProduction) {
 
             \App\Infrastructure\Staffing\Http\ScheduleExceptionController::class =>
                 new \App\Infrastructure\Staffing\Http\ScheduleExceptionController(
-                    $this->get(\App\Application\Staffing\ManageExceptions\CreateScheduleExceptionUseCase::class)
+                    $this->get(\App\Application\Staffing\ManageExceptions\CreateScheduleExceptionUseCase::class),
+                    $this->get(\App\Infrastructure\Staffing\Persistence\PdoStaffingRepository::class)
                 ),
 
             \App\Infrastructure\Staffing\Http\GetProfessionalsController::class =>
