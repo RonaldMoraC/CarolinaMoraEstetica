@@ -79,6 +79,20 @@ final class GetClientPaymentsController
                 instance: $_SERVER['REQUEST_URI'] ?? '/api/v1/app/payments'
             );
         } catch (\Throwable $e) {
+            // Log the error with context for debugging
+            error_log(
+                sprintf(
+                    "[%s] ERROR 500: %s in %s on %s\nStack trace: %s",
+                    date('Y-m-d H:i:s'),
+                    $e->getMessage(),
+                    __FILE__,
+                    $_SERVER['REQUEST_URI'] ?? '/api/v1/app/payments',
+                    $e->getTraceAsString()
+                ),
+                3,
+                'php://stderr'
+            );
+
             GlobalExceptionHandler::emitRfc7807Response(
                 httpStatus: 500,
                 type: 'https://carolinamoraestetica.com/errors/internal-server-error',

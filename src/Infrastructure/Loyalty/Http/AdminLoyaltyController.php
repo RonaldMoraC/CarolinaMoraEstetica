@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Loyalty\Http;
 
+use App\Application\Loyalty\ManageTiers\CreateLoyaltyTierDTO;
+use App\Application\Loyalty\ManageTiers\CreateLoyaltyTierUseCase;
 use App\Application\Loyalty\ManageTiers\UpdateLoyaltyTierDTO;
 use App\Application\Loyalty\ManageTiers\UpdateLoyaltyTierUseCase;
 use App\Domain\Loyalty\LoyaltyTier;
@@ -29,7 +31,8 @@ class AdminLoyaltyController
 
     public function __construct(
         private readonly LoyaltyRepositoryInterface $loyaltyRepository,
-        private readonly UpdateLoyaltyTierUseCase $updateLoyaltyTierUseCase
+        private readonly UpdateLoyaltyTierUseCase $updateLoyaltyTierUseCase,
+        private readonly ?CreateLoyaltyTierUseCase $createLoyaltyTierUseCase = null
     ) {}
 
     /**
@@ -62,6 +65,79 @@ class AdminLoyaltyController
                 type: 'https://carolinamoraestetica.com/errors/loyalty-admin-fetch-failed',
                 title: 'Error al recuperar niveles de fidelidad',
                 detail: 'Ocurrió un error inesperado al consultar los niveles de fidelidad.',
+                instance: '/api/v1/admin/loyalty/tiers',
+                debug: ['exception' => $e->getMessage()]
+            );
+        }
+    }
+
+    /**
+     * Crea un nuevo nivel de fidelidad.
+     * Endpoint: POST /api/v1/admin/loyalty/tiers
+     *
+     * @param array<string, mixed> $params
+     */
+    public function createTier(array $params = []): void
+    {
+        if (!$this->isAuthorized($params)) {
+            $this->emitForbidden('Se requieren privilegios administrativos (SUPER_ADMIN o MANAGER) para crear niveles de fidelidad.');
+            return;
+        }
+
+        if ($this->createLoyaltyTierUseCase === null) {
+            GlobalExceptionHandler::emitRfc7807Response(
+                httpStatus: 500,
+                type: 'https://carolinamoraestetica.com/errors/loyalty-create-unavailable',
+                title: 'Servicio no disponible',
+                detail: 'El caso de uso de creación de niveles de fidelidad no está configurado.',
+                instance: '/api/v1/admin/loyalty/tiers'
+            );
+            return;
+        }
+
+        $payload = $params['body'] ?? null;
+        if ($payload === null) {
+            $rawBody = file_get_contents('php://input');
+            $payload = json_decode($rawBody ?: '{}', true);
+        }
+
+        if (!is_array($payload)) {
+            GlobalExceptionHandler::emitRfc7807Response(
+                httpStatus: 400,
+                type: 'https://carolinamoraestetica.com/errors/invalid-json',
+                title: 'Cuerpo de solicitud inválido',
+                detail: 'El cuerpo de la solicitud debe ser un objeto JSON válido.',
+                instance: '/api/v1/admin/loyalty/tiers'
+            );
+            return;
+        }
+
+        try {
+            $dto = CreateLoyaltyTierDTO::fromArray($payload);
+            $actorId = (int)($params['auth_user']['user_id'] ?? 0) ?: null;
+
+            $createdTier = $this->createLoyaltyTierUseCase->execute($dto, $actorId);
+
+            ResponseHelper::json(
+                statusCode: 201,
+                success: true,
+                message: 'Nivel de fidelidad creado correctamente.',
+                data: ['tier' => $createdTier]
+            );
+        } catch (DomainException $e) {
+            GlobalExceptionHandler::emitRfc7807Response(
+                httpStatus: 422,
+                type: 'https://carolinamoraestetica.com/errors/unprocessable-entity',
+                title: 'Regla de negocio no satisfecha',
+                detail: $e->getMessage(),
+                instance: '/api/v1/admin/loyalty/tiers'
+            );
+        } catch (Throwable $e) {
+            GlobalExceptionHandler::emitRfc7807Response(
+                httpStatus: 500,
+                type: 'https://carolinamoraestetica.com/errors/loyalty-create-failed',
+                title: 'Error al crear nivel de fidelidad',
+                detail: 'No fue posible registrar el nuevo nivel de fidelidad.',
                 instance: '/api/v1/admin/loyalty/tiers',
                 debug: ['exception' => $e->getMessage()]
             );

@@ -60,6 +60,22 @@ interface LoyaltyRepositoryInterface
     public function findTierById(int $tierId): ?LoyaltyTier;
 
     /**
+     * Busca un nivel de fidelidad por su código único.
+     *
+     * @param string $code
+     * @return LoyaltyTier|null
+     */
+    public function findTierByCode(string $code): ?LoyaltyTier;
+
+    /**
+     * Crea un nuevo nivel de fidelidad y retorna su ID generado.
+     *
+     * @param array<string, mixed> $data
+     * @return int
+     */
+    public function createTier(array $data): int;
+
+    /**
      * Actualiza la configuración de un nivel de fidelidad.
      *
      * @param int $tierId

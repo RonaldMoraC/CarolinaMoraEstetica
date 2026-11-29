@@ -173,6 +173,63 @@ final class PdoLoyaltyRepository implements LoyaltyRepositoryInterface
     /**
      * {@inheritDoc}
      */
+    public function findTierByCode(string $code): ?LoyaltyTier
+    {
+        try {
+            $sql = "SELECT * FROM loyalty_tier WHERE code = :code LIMIT 1";
+            $stmt = $this->pdo->prepare($sql);
+            $stmt->bindValue(':code', strtoupper(trim($code)), PDO::PARAM_STR);
+            $stmt->execute();
+
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if ($row === false) {
+                return null;
+            }
+
+            return LoyaltyTier::fromDbRow($row);
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function createTier(array $data): int
+    {
+        $sql = "
+            INSERT INTO loyalty_tier
+                (code, name, icon, min_visits, discount_percentage, badge_class, gradient, benefits, is_active)
+            VALUES
+                (:code, :name, :icon, :min_visits, :discount_percentage, :badge_class, :gradient, :benefits, :is_active)
+        ";
+
+        $benefits = $data['benefits'] ?? [];
+        if (is_array($benefits) || is_object($benefits)) {
+            $benefitsJson = json_encode($benefits, JSON_UNESCAPED_UNICODE);
+        } else {
+            $benefitsJson = (string)$benefits;
+        }
+
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->bindValue(':code', (string)($data['code'] ?? ''), PDO::PARAM_STR);
+        $stmt->bindValue(':name', (string)($data['name'] ?? ''), PDO::PARAM_STR);
+        $stmt->bindValue(':icon', (string)($data['icon'] ?? '🥉'), PDO::PARAM_STR);
+        $stmt->bindValue(':min_visits', (int)($data['min_visits'] ?? 0), PDO::PARAM_INT);
+        $stmt->bindValue(':discount_percentage', (int)($data['discount_percentage'] ?? 0), PDO::PARAM_INT);
+        $stmt->bindValue(':badge_class', (string)($data['badge_class'] ?? ''), PDO::PARAM_STR);
+        $stmt->bindValue(':gradient', (string)($data['gradient'] ?? ''), PDO::PARAM_STR);
+        $stmt->bindValue(':benefits', $benefitsJson !== false ? $benefitsJson : '[]', PDO::PARAM_STR);
+        $stmt->bindValue(':is_active', (int)(bool)($data['is_active'] ?? true), PDO::PARAM_INT);
+
+        $stmt->execute();
+
+        return (int)$this->pdo->lastInsertId();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function updateTier(int $tierId, array $data): bool
     {
         $allowedFields = [

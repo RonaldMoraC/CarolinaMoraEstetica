@@ -37,23 +37,29 @@ final class PdoInvoiceRepository implements InvoiceRepositoryInterface
     {
         $sql = "
             SELECT
-                p.payment_id,
-                p.appointment_id,
-                p.amount,
-                p.payment_method,
-                p.payment_status,
-                p.transaction_reference,
-                p.created_at                                    AS payment_date,
+                ip.payment_id,
+                a.appointment_id,
+                ip.amount_paid                                    AS amount,
+                pm.method_code                                    AS payment_method,
+                CASE
+                    WHEN i.billing_status = 'PAID' THEN 'SUCCESS'
+                    ELSE 'PENDING'
+                END                                               AS payment_status,
+                ip.gateway_transaction_reference                  AS transaction_reference,
+                ip.payment_timestamp                              AS payment_date,
                 a.scheduled_timestamp,
                 a.final_price,
-                s.name                                          AS service_name,
-                CONCAT(u.first_name, ' ', u.last_name)         AS professional_name
-            FROM payment p
-            INNER JOIN appointment a ON p.appointment_id = a.appointment_id
-            INNER JOIN service s     ON a.service_id = s.service_id
-            INNER JOIN user u        ON a.professional_user_id = u.user_id
-            WHERE a.client_user_id = :clientUserId
-            ORDER BY p.created_at DESC
+                s.name                                            AS service_name,
+                CONCAT(u.first_name, ' ', u.last_name)           AS professional_name
+            FROM invoice_payment ip
+            INNER JOIN invoice i                   ON ip.invoice_id = i.invoice_id
+            INNER JOIN appointment a               ON i.appointment_id = a.appointment_id
+            INNER JOIN service s                   ON a.service_id = s.service_id
+            INNER JOIN professional_profile pp     ON a.professional_profile_id = pp.professional_profile_id
+            INNER JOIN user u                      ON pp.professional_profile_id = u.user_id
+            INNER JOIN payment_method pm           ON ip.method_id = pm.method_id
+            WHERE a.client_profile_id = :clientUserId
+            ORDER BY ip.payment_timestamp DESC
             LIMIT :lim OFFSET :off
         ";
 
@@ -69,17 +75,18 @@ final class PdoInvoiceRepository implements InvoiceRepositoryInterface
     /**
      * Cuenta el total de pagos de un cliente para calcular la paginación.
      *
-     * Skill 12: Consulta de conteo sobre índice (client_user_id en appointment).
+     * Skill 12: Consulta de conteo sobre índice (client_profile_id en appointment).
      *
      * {@inheritDoc}
      */
     public function countPaymentsByClientUserId(int $clientUserId): int
     {
         $sql = "
-            SELECT COUNT(p.payment_id) AS total
-            FROM payment p
-            INNER JOIN appointment a ON p.appointment_id = a.appointment_id
-            WHERE a.client_user_id = :clientUserId
+            SELECT COUNT(ip.payment_id) AS total
+            FROM invoice_payment ip
+            INNER JOIN invoice i          ON ip.invoice_id = i.invoice_id
+            INNER JOIN appointment a      ON i.appointment_id = a.appointment_id
+            WHERE a.client_profile_id = :clientUserId
         ";
 
         $stmt = $this->pdo->prepare($sql);
