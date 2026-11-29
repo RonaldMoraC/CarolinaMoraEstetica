@@ -1,5 +1,17 @@
 <?php
 declare(strict_types=1);
+
+if (isset($_GET['logout']) || isset($_GET['expired'])) {
+    $cookieOptions = [
+        'expires'  => time() - 3600,
+        'path'     => '/',
+        'secure'   => isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on',
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ];
+    setcookie('auth_token', '', $cookieOptions);
+    setcookie('user_role', '', $cookieOptions);
+}
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -52,19 +64,49 @@ declare(strict_types=1);
 
         /**
          * Protección de Rutas (Auth Guard):
-         * Si el usuario ya tiene un token, lo redirigimos a su dashboard
-         * para evitar que vuelva a loguearse innecesariamente.
+         * Evita bucles de redirección validando la sesión real contra el backend (cookies HttpOnly).
+         * Si viene ?expired=1 o ?logout=1, limpia localStorage inmediatamente y muestra el login.
          */
         (function() {
+            const params = new URLSearchParams(window.location.search);
+            const clearLocalSession = () => {
+                localStorage.removeItem('auth_token');
+                localStorage.removeItem('user_role');
+                localStorage.removeItem('user_name');
+                localStorage.removeItem('user_email');
+            };
+
+            if (params.has('expired') || params.has('logout')) {
+                clearLocalSession();
+                if (window.history && window.history.replaceState) {
+                    window.history.replaceState({}, document.title, basePath + '/login');
+                }
+                return;
+            }
+
             const token = localStorage.getItem('auth_token');
             const role = (localStorage.getItem('user_role') || '').toUpperCase().trim();
 
             if (token && role) {
-                const target = ['SUPER_ADMIN', 'RECEPCIONIST', 'RECEPCIONIST', 'ADMIN', '1'].includes(role)
-                    ? basePath + '/admin/dashboard'
-                    : basePath + '/app/dashboard';
-
-                window.location.href = target;
+                // Verificar que la cookie HttpOnly siga vigente en el servidor antes de redirigir
+                fetch(basePath + '/api/v1/auth/me', {
+                    method: 'GET',
+                    credentials: 'same-origin',
+                    headers: { 'Accept': 'application/json' }
+                })
+                .then(function(res) {
+                    if (res.ok) {
+                        const target = ['SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPCIONIST', 'ADMIN', '1'].includes(role)
+                            ? basePath + '/admin/dashboard'
+                            : basePath + '/app/dashboard';
+                        window.location.href = target;
+                    } else {
+                        clearLocalSession();
+                    }
+                })
+                .catch(function() {
+                    clearLocalSession();
+                });
             }
         })();
     </script>

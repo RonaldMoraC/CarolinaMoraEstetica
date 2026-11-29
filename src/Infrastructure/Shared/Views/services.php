@@ -4,12 +4,7 @@ declare(strict_types=1);
 <section id="servicios" class="py-24 transition-colors duration-500 bg-slate-100 dark:bg-brand-pureBlack border-t border-slate-200 dark:border-slate-900">
     <div class="container mx-auto px-6">
         <div class="flex flex-col items-center text-center mb-16">
-            <div class="flex items-center space-x-1 mb-2">
-                <div class="text-brand-gold">âS¦</div>
-                <span class="text-brand-goldDark dark:text-brand-gold font-bold text-xs uppercase tracking-[0.25em]">Estudio de Autor</span>
-                <div class="text-brand-gold">âS¦</div>
-            </div>
-            <h2 class="text-4xl font-bold text-slate-950 dark:text-white font-serif">Nuestros Servicios Profesionales</h2>
+            <h2 class="text-4xl font-bold text-brand-goldDark dark:text-brand-gold font-serif">Nuestros Servicios Profesionales</h2>
             <p class="text-slate-700 dark:text-slate-300 max-w-xl text-sm font-light mt-3">
                 Estructura oficial de tratamientos diseñados meticulosamente por Carolina Mora para realzar tu belleza.
             </p>
@@ -29,14 +24,14 @@ declare(strict_types=1);
                 <span class="block text-[9px] text-slate-500 dark:text-slate-400 group-hover:text-brand-gold tracking-widest uppercase mb-1">Especialidad 03</span>
                 <span class="text-xs sm:text-sm font-bold tracking-wider uppercase text-slate-800 dark:text-white">Tratamientos</span>
             </button>
-            <button onclick="updateService('depilacion')" id="btn-depilacion" class="service-tab pb-4 text-center border-b-2 border-transparent transition duration-300 group">
+            <!--button onclick="updateService('depilacion')" id="btn-depilacion" class="service-tab pb-4 text-center border-b-2 border-transparent transition duration-300 group">
                 <span class="block text-[9px] text-slate-500 dark:text-slate-400 group-hover:text-brand-gold tracking-widest uppercase mb-1">Especialidad 04</span>
                 <span class="text-xs sm:text-sm font-bold tracking-wider uppercase text-slate-800 dark:text-white">Depilación Cera</span>
-            </button>
+            </!--button>
             <button onclick="updateService('cabello')" id="btn-cabello" class="service-tab pb-4 text-center border-b-2 border-transparent transition duration-300 group col-span-2 md:col-span-1">
                 <span class="block text-[9px] text-slate-500 dark:text-slate-400 group-hover:text-brand-gold tracking-widest uppercase mb-1">Especialidad 05</span>
                 <span class="text-xs sm:text-sm font-bold tracking-wider uppercase text-slate-800 dark:text-white">Cabello</span>
-            </button>
+            </!--button-->
         </div>
 
         <!-- Panel de Contenido Dinámico -->

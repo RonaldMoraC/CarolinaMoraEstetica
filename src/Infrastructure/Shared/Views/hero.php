@@ -13,7 +13,7 @@ declare(strict_types=1);
     <div class="container mx-auto grid md:grid-cols-2 gap-12 items-center relative z-10">
         <div class="text-left">
             <div class="w-16 h-1 bg-gradient-to-r from-brand-goldDark to-brand-gold mb-8"></div>
-            <span class="text-brand-goldDark dark:text-brand-gold font-bold tracking-[0.3em] uppercase text-xs mb-4 block">Estudio de Estética Facial & Corporal</span>
+            <span class="text-brand-goldDark dark:text-brand-gold font-bold tracking-[0.3em] uppercase text-xs mb-4 block">Estética Facial & Corporal</span>
             
             <h1 class="text-4xl sm:text-6xl md:text-7xl font-bold leading-tight mb-6 font-serif text-slate-950 dark:text-white">
                 El arte de la <br>
