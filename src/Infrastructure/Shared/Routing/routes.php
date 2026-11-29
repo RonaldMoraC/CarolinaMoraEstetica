@@ -10,6 +10,7 @@ use App\Infrastructure\IAM\Http\LogoutController;
 use App\Infrastructure\IAM\Http\RefreshTokenController;
 use App\Infrastructure\Booking\Http\GetClientAppointmentsController;
 use App\Infrastructure\IAM\Http\UserController;
+use App\Infrastructure\Loyalty\Http\GetLoyaltyTiersController;
 use App\Infrastructure\IAM\Http\ProfessionalServiceController;
 use App\Infrastructure\Shared\Security\AuthMiddleware;
 use App\Infrastructure\Shared\Security\DeletePermissionMiddleware;
@@ -26,6 +27,7 @@ use App\Infrastructure\Catalog\Http\AdminServicesController;
 use App\Infrastructure\Catalog\Http\CreateServiceController;
 use App\Infrastructure\Catalog\Http\UpdateServiceController;
 use App\Infrastructure\Catalog\Http\GetCategoriesController;
+use App\Infrastructure\Catalog\Http\AdminCategoriesController;
 use App\Infrastructure\Catalog\Http\GetBranchesController;
 use App\Infrastructure\Catalog\Http\GetProfessionalsByServiceController;
 use App\Infrastructure\Staffing\Http\GetProfessionalsController;
@@ -34,6 +36,7 @@ use App\Infrastructure\Staffing\Http\GetSlotsController;
 use App\Infrastructure\Staffing\Http\SaveScheduleController;
 use App\Infrastructure\Staffing\Http\ScheduleExceptionController;
 use App\Infrastructure\Inventory\Http\InventarioController;
+use App\Infrastructure\Inventory\Http\AdminInventoryCatalogsController;
 use App\Infrastructure\Billing\Http\GetClientPaymentsController;
 use App\Infrastructure\Loyalty\Http\GetLoyaltyStatusController;
 use App\Infrastructure\Loyalty\Http\AdminLoyaltyController;
@@ -172,6 +175,8 @@ $router->group('/api/v1/booking', function(Router $r) {
 $router->group('/api/v1/admin', function(Router $r) {
     $r->get('/metrics', [AdminMetricsController::class, 'handle']);
     $r->get('/analytics', [AdminAnalyticsController::class, 'handle']);
+    $r->get('/users', [UserController::class, 'handle']);
+    $r->post('/users', [UserController::class, 'handle']);
 }, [AuthMiddleware::class]);
 
 // Rutas Protegidas para Notificaciones Web PWA (F-07)
@@ -197,6 +202,17 @@ $router->group('/api/v1/catalog/services', function(Router $r) {
 $router->get('/api/v1/catalog/categories', [GetCategoriesController::class, 'handle']);
 $router->get('/api/v1/catalog/branches', [GetBranchesController::class, 'handle']);
 
+// --- RUTAS DE GESTIÓN INTEGRAL DE CATEGORÍAS DE SERVICIOS ---
+$router->group('/api/v1/admin/catalog/categories', function(Router $r) {
+    $r->get('', [AdminCategoriesController::class, 'list']);
+    $r->post('', [AdminCategoriesController::class, 'create']);
+    $r->put('/{id}', [AdminCategoriesController::class, 'update']);
+    $r->delete('/{id}', [AdminCategoriesController::class, 'delete']);
+}, [AuthMiddleware::class]);
+
+// --- RUTAS DE LEALTAD ---
+$router->get('/api/v1/loyalty/tiers', [GetLoyaltyTiersController::class, 'handle']);
+
 // --- RUTAS CRM / RATINGS ---
 $router->get('/api/v1/crm/ratings', [RatingController::class, 'getRatings']);
 $router->group('/api/v1/crm/ratings', function(Router $r) {
@@ -211,8 +227,17 @@ $router->group('/api/v1/admin/inventory', function(Router $r) {
     $r->delete('', [InventarioController::class, 'handle'], [DeletePermissionMiddleware::class]);
 }, [AuthMiddleware::class]);
 
+// --- RUTAS DE CATÁLOGOS DE INVENTARIO (Categorías, Marcas, Proveedores) ---
+$router->group('/api/v1/admin/inventory/catalogs', function(Router $r) {
+    $r->get('', [AdminInventoryCatalogsController::class, 'list']);
+    $r->post('/{type}', [AdminInventoryCatalogsController::class, 'create']);
+    $r->put('/{type}/{id}', [AdminInventoryCatalogsController::class, 'update']);
+    $r->delete('/{type}/{id}', [AdminInventoryCatalogsController::class, 'delete'], [DeletePermissionMiddleware::class]);
+}, [AuthMiddleware::class]);
+
 // --- RUTAS DE FIDELIDAD ADMINISTRATIVA (F-11 v2.0) ---
 $router->group('/api/v1/admin/loyalty', function(Router $r) {
     $r->get('/tiers', [AdminLoyaltyController::class, 'listTiers']);
+    $r->post('/tiers', [AdminLoyaltyController::class, 'createTier']);
     $r->put('/tiers/{id}', [AdminLoyaltyController::class, 'updateTier']);
 }, [AuthMiddleware::class]);

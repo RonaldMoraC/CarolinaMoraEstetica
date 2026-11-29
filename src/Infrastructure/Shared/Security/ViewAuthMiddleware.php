@@ -32,8 +32,7 @@ final class ViewAuthMiddleware
         $role = strtoupper(trim((string)($_COOKIE['user_role'] ?? '')));
 
         if (empty($token) || empty($role)) {
-            header('Location: ' . AppPath::url('/login'));
-            exit;
+            $this->clearSessionCookiesAndRedirect();
         }
 
         $currentUri = $_SERVER['REQUEST_URI'] ?? '';
@@ -50,18 +49,36 @@ final class ViewAuthMiddleware
                     header('Location: ' . AppPath::url('/app/dashboard'));
                     exit;
                 }
-                header('Location: ' . AppPath::url('/login'));
-                exit;
+                $this->clearSessionCookiesAndRedirect();
             }
         } elseif ($isAppRoute) {
             // Rutas de la PWA de clientes: Permitir CLIENT y también staff para supervisión
             $allowedAppRoles = ['CLIENT', 'SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPCIONIST', '1', 'ADMIN'];
             if (!in_array($role, $allowedAppRoles, true)) {
-                header('Location: ' . AppPath::url('/login'));
-                exit;
+                $this->clearSessionCookiesAndRedirect();
             }
         }
 
         $next($params);
+    }
+
+    /**
+     * Limpia las cookies de sesión en el navegador y redirige al login
+     * indicando expiración para que el frontend limpie localStorage y evite bucles.
+     */
+    private function clearSessionCookiesAndRedirect(): never
+    {
+        $cookieOptions = [
+            'expires'  => time() - 3600,
+            'path'     => '/',
+            'secure'   => isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on',
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ];
+        setcookie('auth_token', '', $cookieOptions);
+        setcookie('user_role', '', $cookieOptions);
+
+        header('Location: ' . AppPath::url('/login?expired=1'));
+        exit;
     }
 }

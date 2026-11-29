@@ -530,6 +530,17 @@ $lazyContainer = new class($logFilePath, $isProduction) {
                     $this->get(\App\Infrastructure\Catalog\Persistence\PdoCategoryRepository::class)
                 ),
 
+            \App\Application\Catalog\ManageCategories\ManageCategoriesUseCase::class =>
+                new \App\Application\Catalog\ManageCategories\ManageCategoriesUseCase(
+                    $this->get(\App\Domain\Catalog\Repositories\CategoryRepositoryInterface::class),
+                    $this->get(\App\Application\Shared\Audit\AuditService::class)
+                ),
+
+            \App\Infrastructure\Catalog\Http\AdminCategoriesController::class =>
+                new \App\Infrastructure\Catalog\Http\AdminCategoriesController(
+                    $this->get(\App\Application\Catalog\ManageCategories\ManageCategoriesUseCase::class)
+                ),
+
             \App\Infrastructure\Catalog\Http\GetBranchesController::class =>
                 new \App\Infrastructure\Catalog\Http\GetBranchesController(
                     $this->get(\App\Domain\Catalog\Repositories\BranchRepositoryInterface::class)
@@ -668,16 +679,37 @@ $lazyContainer = new class($logFilePath, $isProduction) {
                     $this->get(\App\Application\Shared\Audit\AuditService::class)
                 ),
 
+            \App\Application\Loyalty\ManageTiers\CreateLoyaltyTierUseCase::class =>
+                new \App\Application\Loyalty\ManageTiers\CreateLoyaltyTierUseCase(
+                    $this->get(\App\Infrastructure\Loyalty\Persistence\PdoLoyaltyRepository::class),
+                    $this->get(\App\Application\Shared\Audit\AuditService::class)
+                ),
+
             \App\Infrastructure\Loyalty\Http\AdminLoyaltyController::class =>
                 new \App\Infrastructure\Loyalty\Http\AdminLoyaltyController(
                     $this->get(\App\Infrastructure\Loyalty\Persistence\PdoLoyaltyRepository::class),
-                    $this->get(\App\Application\Loyalty\ManageTiers\UpdateLoyaltyTierUseCase::class)
+                    $this->get(\App\Application\Loyalty\ManageTiers\UpdateLoyaltyTierUseCase::class),
+                    $this->get(\App\Application\Loyalty\ManageTiers\CreateLoyaltyTierUseCase::class)
                 ),
 
             \App\Infrastructure\Inventory\Http\InventarioController::class =>
                 new \App\Infrastructure\Inventory\Http\InventarioController(
                     $this->getPdo(),
                     $this->get(\App\Application\Inventory\ProductSaleService::class)
+                ),
+
+            \App\Infrastructure\Inventory\Persistence\PdoInventoryCatalogRepository::class =>
+                new \App\Infrastructure\Inventory\Persistence\PdoInventoryCatalogRepository($this->getPdo()),
+
+            \App\Application\Inventory\ManageCatalogs\ManageInventoryCatalogsUseCase::class =>
+                new \App\Application\Inventory\ManageCatalogs\ManageInventoryCatalogsUseCase(
+                    $this->get(\App\Domain\Inventory\Repositories\InventoryCatalogRepositoryInterface::class),
+                    $this->get(\App\Application\Shared\Audit\AuditService::class)
+                ),
+
+            \App\Infrastructure\Inventory\Http\AdminInventoryCatalogsController::class =>
+                new \App\Infrastructure\Inventory\Http\AdminInventoryCatalogsController(
+                    $this->get(\App\Application\Inventory\ManageCatalogs\ManageInventoryCatalogsUseCase::class)
                 ),
 
             \App\Infrastructure\Integration\WhatsApp\Http\WhatsAppWebhookController::class =>
@@ -703,6 +735,12 @@ $lazyContainer = new class($logFilePath, $isProduction) {
 
             \App\Domain\Catalog\Repositories\ServiceRepositoryInterface::class =>
                 $this->get(\App\Infrastructure\Catalog\Persistence\PdoServiceRepository::class),
+
+            \App\Domain\Inventory\Repositories\InventoryCatalogRepositoryInterface::class =>
+                $this->get(\App\Infrastructure\Inventory\Persistence\PdoInventoryCatalogRepository::class),
+
+            \App\Domain\Catalog\Repositories\CategoryRepositoryInterface::class =>
+                $this->get(\App\Infrastructure\Catalog\Persistence\PdoCategoryRepository::class),
 
             \App\Domain\Booking\Repositories\AppointmentRepositoryInterface::class =>
                 $this->get(\App\Infrastructure\Booking\Persistence\PdoAppointmentRepository::class),
