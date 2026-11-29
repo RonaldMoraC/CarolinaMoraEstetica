@@ -15,23 +15,22 @@ class Producto
         $this->db = $db;
     }
 
-    public function obtenerTodos(?string $busqueda = null, ?int $categoriaId = null, ?string $estadoStock = null, bool $incluirInactivos = false): array
+    /**
+     * Construye la cláusula WHERE y los parámetros para filtrar productos.
+     *
+     * @return array{0: string, 1: array<int, mixed>}
+     */
+    private function buildFilterWhere(?string $busqueda, ?int $categoriaId, ?string $estadoStock, bool $incluirInactivos): array
     {
-        $sql = "SELECT p.*, c.name as categoria_nombre, b.name as marca_nombre, s.name as proveedor_nombre
-                FROM product p
-                LEFT JOIN product_category c ON p.category_id = c.id
-                LEFT JOIN product_brand b ON p.brand_id = b.id
-                LEFT JOIN product_supplier s ON p.supplier_id = s.id
-                WHERE 1=1";
-
-        if (!$incluirInactivos && $estadoStock !== 'inactivo') {
-            $sql .= " AND p.is_active = 1";
-        }
-
+        $where = '';
         $params = [];
 
+        if (!$incluirInactivos && $estadoStock !== 'inactivo') {
+            $where .= " AND p.is_active = 1";
+        }
+
         if (!empty($busqueda)) {
-            $sql .= " AND (p.name LIKE ? OR p.sku LIKE ? OR p.description LIKE ?)";
+            $where .= " AND (p.name LIKE ? OR p.sku LIKE ? OR p.description LIKE ?)";
             $term = "%{$busqueda}%";
             $params[] = $term;
             $params[] = $term;
@@ -39,25 +38,107 @@ class Producto
         }
 
         if (!empty($categoriaId)) {
-            $sql .= " AND p.category_id = ?";
+            $where .= " AND p.category_id = ?";
             $params[] = $categoriaId;
         }
 
         if ($estadoStock === 'bajo') {
-            $sql .= " AND p.current_stock <= p.minimum_stock AND p.current_stock > 0";
+            $where .= " AND p.current_stock <= p.minimum_stock AND p.current_stock > 0";
         } elseif ($estadoStock === 'cero') {
-            $sql .= " AND p.current_stock = 0";
+            $where .= " AND p.current_stock = 0";
         } elseif ($estadoStock === 'ok') {
-            $sql .= " AND p.current_stock > p.minimum_stock";
+            $where .= " AND p.current_stock > p.minimum_stock";
         } elseif ($estadoStock === 'inactivo') {
-            $sql .= " AND p.is_active = 0";
+            $where .= " AND p.is_active = 0";
         }
 
-        $sql .= " ORDER BY p.name ASC";
+        return [$where, $params];
+    }
+
+    public function obtenerTodos(?string $busqueda = null, ?int $categoriaId = null, ?string $estadoStock = null, bool $incluirInactivos = false): array
+    {
+        [$where, $params] = $this->buildFilterWhere($busqueda, $categoriaId, $estadoStock, $incluirInactivos);
+
+        $sql = "SELECT p.*, c.name as categoria_nombre, b.name as marca_nombre, s.name as proveedor_nombre
+                FROM product p
+                LEFT JOIN product_category c ON p.category_id = c.id
+                LEFT JOIN product_brand b ON p.brand_id = b.id
+                LEFT JOIN product_supplier s ON p.supplier_id = s.id
+                WHERE 1=1{$where}
+                ORDER BY p.name ASC";
 
         $stmt = $this->db->prepare($sql);
         $stmt->execute($params);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Obtiene productos paginados con metadatos de navegación.
+     *
+     * @return array{data: array<int, array<string, mixed>>, meta: array{current_page: int, per_page: int, total_records: int, total_pages: int}}
+     */
+    public function obtenerPaginados(
+        ?string $busqueda = null,
+        ?int $categoriaId = null,
+        ?string $estadoStock = null,
+        bool $incluirInactivos = false,
+        int $page = 1,
+        int $perPage = 15
+    ): array {
+        $page = max(1, $page);
+        $perPage = max(1, min(100, $perPage));
+        [$where, $params] = $this->buildFilterWhere($busqueda, $categoriaId, $estadoStock, $incluirInactivos);
+
+        $countSql = "SELECT COUNT(*) FROM product p WHERE 1=1{$where}";
+        $countStmt = $this->db->prepare($countSql);
+        $countStmt->execute($params);
+        $totalRecords = (int)$countStmt->fetchColumn();
+
+        $totalPages = $totalRecords > 0 ? (int)ceil($totalRecords / $perPage) : 1;
+        if ($page > $totalPages) {
+            $page = $totalPages;
+        }
+        $offset = ($page - 1) * $perPage;
+
+        $sql = "SELECT p.*, c.name as categoria_nombre, b.name as marca_nombre, s.name as proveedor_nombre
+                FROM product p
+                LEFT JOIN product_category c ON p.category_id = c.id
+                LEFT JOIN product_brand b ON p.brand_id = b.id
+                LEFT JOIN product_supplier s ON p.supplier_id = s.id
+                WHERE 1=1{$where}
+                ORDER BY p.name ASC
+                LIMIT ? OFFSET ?";
+
+        $stmt = $this->db->prepare($sql);
+        $idx = 1;
+        foreach ($params as $val) {
+            $stmt->bindValue($idx++, $val, is_int($val) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+        $stmt->bindValue($idx++, $perPage, PDO::PARAM_INT);
+        $stmt->bindValue($idx, $offset, PDO::PARAM_INT);
+        $stmt->execute();
+
+        return [
+            'data' => $stmt->fetchAll(PDO::FETCH_ASSOC),
+            'meta' => [
+                'current_page' => $page,
+                'per_page' => $perPage,
+                'total_records' => $totalRecords,
+                'total_pages' => $totalPages,
+            ],
+        ];
+    }
+
+    /**
+     * Lista ligera de productos activos para selectores (ej. modal de movimientos).
+     */
+    public function obtenerActivosParaSelector(): array
+    {
+        $sql = "SELECT id, sku, name, current_stock
+                FROM product
+                WHERE is_active = 1
+                ORDER BY name ASC";
+        return $this->db->query($sql)->fetchAll(PDO::FETCH_ASSOC);
     }
 
     public function obtenerPorId(int $id): ?array

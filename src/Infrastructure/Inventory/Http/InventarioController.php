@@ -90,12 +90,14 @@ class InventarioController
         $categorias = $this->db->query("SELECT id, name FROM product_category ORDER BY name ASC")->fetchAll(PDO::FETCH_ASSOC);
         $marcas = $this->db->query("SELECT id, name FROM product_brand ORDER BY name ASC")->fetchAll(PDO::FETCH_ASSOC);
         $proveedores = $this->db->query("SELECT id, name FROM product_supplier ORDER BY name ASC")->fetchAll(PDO::FETCH_ASSOC);
+        $productosSelector = $this->productoModel->obtenerActivosParaSelector();
 
         echo json_encode([
             'status' => 'success',
             'categories' => $categorias,
             'brands' => $marcas,
-            'suppliers' => $proveedores
+            'suppliers' => $proveedores,
+            'products' => $productosSelector
         ]);
     }
 
@@ -104,14 +106,17 @@ class InventarioController
         $busqueda = $_GET['busqueda'] ?? null;
         $categoriaId = isset($_GET['categoria_id']) && $_GET['categoria_id'] !== '' ? (int)$_GET['categoria_id'] : null;
         $estadoStock = $_GET['estado_stock'] ?? null;
-
         $incluirInactivos = isset($_GET['incluir_inactivos']) && $_GET['incluir_inactivos'] === '1';
-        $productos = $this->productoModel->obtenerTodos($busqueda, $categoriaId, $estadoStock, $incluirInactivos);
+        $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
+        $perPage = isset($_GET['per_page']) ? max(1, min(100, (int)$_GET['per_page'])) : 15;
+
+        $resultado = $this->productoModel->obtenerPaginados($busqueda, $categoriaId, $estadoStock, $incluirInactivos, $page, $perPage);
         $metricas = $this->productoModel->obtenerMetricas();
 
         echo json_encode([
             'status' => 'success',
-            'data' => $productos,
+            'data' => $resultado['data'],
+            'meta' => $resultado['meta'],
             'metrics' => $metricas
         ]);
     }
@@ -121,30 +126,96 @@ class InventarioController
         $input = json_decode(file_get_contents('php://input'), true) ?? $_POST;
 
         $id = isset($input['product_id']) && $input['product_id'] !== '' ? (int)$input['product_id'] : null;
-        $nombre = trim($input['name'] ?? '');
+        $nombre = trim((string)($input['name'] ?? ''));
+        $sku = trim((string)($input['sku'] ?? ''));
 
-        if (empty($nombre)) {
-            echo json_encode(['status' => 'error', 'message' => 'El nombre del producto es obligatorio.']);
+        if ($nombre === '' || mb_strlen($nombre, 'UTF-8') < 2) {
+            GlobalExceptionHandler::emitRfc7807Response(
+                httpStatus: 422,
+                type: 'https://carolinamoraestetica.com/errors/validation-error',
+                title: 'Validación de Producto',
+                detail: 'El nombre del producto es obligatorio y debe tener al menos 2 caracteres.',
+                instance: $_SERVER['REQUEST_URI'] ?? '/api/v1/admin/inventory'
+            );
+            return;
+        }
+
+        if (mb_strlen($sku, 'UTF-8') > 50) {
+            GlobalExceptionHandler::emitRfc7807Response(
+                httpStatus: 422,
+                type: 'https://carolinamoraestetica.com/errors/validation-error',
+                title: 'Validación de Producto',
+                detail: 'El SKU no puede superar los 50 caracteres.',
+                instance: $_SERVER['REQUEST_URI'] ?? '/api/v1/admin/inventory'
+            );
+            return;
+        }
+
+        $costPrice = filter_var($input['cost_price'] ?? 0, FILTER_VALIDATE_FLOAT);
+        $unitPrice = filter_var($input['unit_price'] ?? 0, FILTER_VALIDATE_FLOAT);
+        $minStock  = filter_var($input['minimum_stock'] ?? 5, FILTER_VALIDATE_INT);
+
+        if ($costPrice === false || $costPrice < 0 || $costPrice > 50000) {
+            GlobalExceptionHandler::emitRfc7807Response(
+                httpStatus: 422,
+                type: 'https://carolinamoraestetica.com/errors/validation-error',
+                title: 'Precio de Costo Inválido',
+                detail: 'El precio de costo debe estar entre $0 y $50.000.',
+                instance: $_SERVER['REQUEST_URI'] ?? '/api/v1/admin/inventory'
+            );
+            return;
+        }
+
+        if ($unitPrice === false || $unitPrice < 0 || $unitPrice > 50000) {
+            GlobalExceptionHandler::emitRfc7807Response(
+                httpStatus: 422,
+                type: 'https://carolinamoraestetica.com/errors/validation-error',
+                title: 'Precio de Venta Inválido',
+                detail: 'El precio de venta debe estar entre $0 y $50.000.',
+                instance: $_SERVER['REQUEST_URI'] ?? '/api/v1/admin/inventory'
+            );
+            return;
+        }
+
+        if ($minStock === false || $minStock < 0 || $minStock > 9999) {
+            GlobalExceptionHandler::emitRfc7807Response(
+                httpStatus: 422,
+                type: 'https://carolinamoraestetica.com/errors/validation-error',
+                title: 'Stock Mínimo Inválido',
+                detail: 'El stock mínimo de alerta debe ser un entero entre 0 y 9.999.',
+                instance: $_SERVER['REQUEST_URI'] ?? '/api/v1/admin/inventory'
+            );
             return;
         }
 
         $data = [
-            'sku' => trim($input['sku'] ?? ''),
+            'sku' => $sku,
             'name' => $nombre,
-            'description' => trim($input['description'] ?? ''),
+            'description' => trim((string)($input['description'] ?? '')),
             'category_id' => !empty($input['category_id']) ? (int)$input['category_id'] : null,
             'brand_id' => !empty($input['brand_id']) ? (int)$input['brand_id'] : null,
             'supplier_id' => !empty($input['supplier_id']) ? (int)$input['supplier_id'] : null,
-            'cost_price' => (float)($input['cost_price'] ?? 0),
-            'unit_price' => (float)($input['unit_price'] ?? 0),
-            'minimum_stock' => (int)($input['minimum_stock'] ?? 5)
+            'cost_price' => round((float)$costPrice, 2),
+            'unit_price' => round((float)$unitPrice, 2),
+            'minimum_stock' => (int)$minStock
         ];
 
         if ($id) {
             $this->productoModel->actualizar($id, $data);
             echo json_encode(['status' => 'success', 'message' => 'Producto actualizado correctamente.']);
         } else {
-            $data['current_stock'] = (int)($input['current_stock'] ?? 0);
+            $initStock = filter_var($input['current_stock'] ?? 0, FILTER_VALIDATE_INT);
+            if ($initStock === false || $initStock < 0 || $initStock > 99999) {
+                GlobalExceptionHandler::emitRfc7807Response(
+                    httpStatus: 422,
+                    type: 'https://carolinamoraestetica.com/errors/validation-error',
+                    title: 'Stock Inicial Inválido',
+                    detail: 'El stock inicial debe ser un entero entre 0 y 99.999.',
+                    instance: $_SERVER['REQUEST_URI'] ?? '/api/v1/admin/inventory'
+                );
+                return;
+            }
+            $data['current_stock'] = (int)$initStock;
             $nuevoId = $this->productoModel->crear($data);
 
             if ($data['current_stock'] > 0) {
@@ -178,14 +249,21 @@ class InventarioController
         $input = json_decode(file_get_contents('php://input'), true) ?? $_POST;
 
         $productoId = (int)($input['product_id'] ?? 0);
-        $tipo = trim($input['movement_type'] ?? '');
-        $cantidad = (int)($input['quantity'] ?? 0);
-        $razon = trim($input['reason'] ?? '');
+        $tipo = trim((string)($input['movement_type'] ?? ''));
+        $cantidad = filter_var($input['quantity'] ?? 0, FILTER_VALIDATE_INT);
+        $razon = trim((string)($input['reason'] ?? ''));
 
-        if ($productoId <= 0 || empty($tipo) || $cantidad <= 0) {
-            echo json_encode(['status' => 'error', 'message' => 'Datos de movimiento incompletos o inválidos.']);
+        if ($productoId <= 0 || $tipo === '' || $cantidad === false || $cantidad <= 0 || $cantidad > 9999) {
+            GlobalExceptionHandler::emitRfc7807Response(
+                httpStatus: 422,
+                type: 'https://carolinamoraestetica.com/errors/validation-error',
+                title: 'Cantidad Inválida',
+                detail: 'Datos de movimiento inválidos: la cantidad debe ser un entero entre 1 y 9.999.',
+                instance: $_SERVER['REQUEST_URI'] ?? '/api/v1/admin/inventory'
+            );
             return;
         }
+        $cantidad = (int)$cantidad;
 
         $usuarioId = (int)($_SESSION['usuarioSesion']['id'] ?? $_POST['user_id'] ?? 1);
 
