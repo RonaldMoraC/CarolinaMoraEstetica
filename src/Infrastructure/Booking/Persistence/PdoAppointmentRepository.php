@@ -387,15 +387,22 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
     {
         $sql = "SELECT
                     a.appointment_id,
+                    a.client_profile_id,
+                    a.professional_profile_id,
+                    a.service_id,
+                    a.branch_id,
                     a.scheduled_timestamp,
                     a.estimated_end_timestamp,
                     a.appointment_status,
                     a.total_price,
                     a.final_price,
+                    a.notes,
                     s.name AS service_name,
+                    s.duration_minutes,
                     sc.name AS service_category,
                     u_cli.first_name AS client_first_name,
                     u_cli.last_name AS client_last_name,
+                    u_cli.auth_phone AS client_phone,
                     u_prof.first_name AS professional_first_name,
                     u_prof.last_name AS professional_last_name,
                     b.branch_name
@@ -427,17 +434,24 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
         $appointments = [];
         while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
             $appointments[] = [
-                'appointment_id' => (int) $row['appointment_id'],
-                'scheduled_timestamp' => $row['scheduled_timestamp'],
+                'appointment_id'          => (int) $row['appointment_id'],
+                'client_profile_id'       => (int) $row['client_profile_id'],
+                'professional_profile_id' => (int) $row['professional_profile_id'],
+                'service_id'              => (int) $row['service_id'],
+                'branch_id'               => (int) $row['branch_id'],
+                'scheduled_timestamp'     => $row['scheduled_timestamp'],
                 'estimated_end_timestamp' => $row['estimated_end_timestamp'],
-                'appointment_status' => $row['appointment_status'],
-                'total_price' => (float) $row['total_price'],
-                'final_price' => (float) $row['final_price'],
-                'service_name' => $row['service_name'],
-                'service_category' => $row['service_category'],
-                'client_name' => $row['client_first_name'] . ' ' . $row['client_last_name'],
-                'professional_name' => $row['professional_first_name'] . ' ' . $row['professional_last_name'],
-                'branch_name' => $row['branch_name'],
+                'appointment_status'      => $row['appointment_status'],
+                'total_price'             => (float) $row['total_price'],
+                'final_price'             => (float) $row['final_price'],
+                'notes'                   => $row['notes'],
+                'duration_minutes'        => (int) ($row['duration_minutes'] ?? 60),
+                'service_name'            => $row['service_name'],
+                'service_category'        => $row['service_category'],
+                'client_name'             => trim(($row['client_first_name'] ?? '') . ' ' . ($row['client_last_name'] ?? '')),
+                'client_phone'            => $row['client_phone'] ?? '',
+                'professional_name'       => trim(($row['professional_first_name'] ?? '') . ' ' . ($row['professional_last_name'] ?? '')),
+                'branch_name'             => $row['branch_name'],
             ];
         }
         return $appointments;
@@ -448,8 +462,9 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
      */
     public function getAppointmentsToday(): array
     {
-        $todayStart = date('Y-m-d 00:00:00');
-        $todayEnd = date('Y-m-d 23:59:59');
+        $now = new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota'));
+        $todayStart = $now->format('Y-m-d') . ' 00:00:00';
+        $todayEnd = $now->format('Y-m-d') . ' 23:59:59';
         return $this->getAppointmentsForDateRange($todayStart, $todayEnd);
     }
     private function hydrateToArray(array $row): array

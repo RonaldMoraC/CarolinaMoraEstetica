@@ -3,61 +3,81 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Booking\Http;
 
-use App\Domain\Dashboard\Repositories\DashboardMetricsRepositoryInterface;
+use App\Domain\Booking\Repositories\AppointmentRepositoryInterface;
 use App\Infrastructure\Shared\Helpers\ResponseHelper;
+use DateTimeImmutable;
+use DateTimeZone;
 
 /**
  * GetAppointmentsController
  *
  * Controlador HTTP para el endpoint GET /api/v1/booking/appointments.
- * Soporta el parámetro de consulta ?date=today para obtener las citas
- * del día actual, utilizado por el Dashboard Administrativo.
+ * Soporta:
+ *   - ?date_start=YYYY-MM-DD&date_end=YYYY-MM-DD[&professional_id=X] (Calendario Maestro)
+ *   - ?date=today|YYYY-MM-DD (Dashboard Administrativo)
  *
  * Cumple:
- *  - Skill 1  â  strict_types, inyección por constructor
- *  - Skill 7  â  DateTimeImmutable con zona America/Bogota
- *  - Skill 10 â  Parámetros saneados con casteo explícito
+ *  - Skill 1  — strict_types, inyección por constructor
+ *  - Skill 7  — DateTimeImmutable con zona America/Bogota
+ *  - Skill 10 — Parámetros saneados con casteo explícito
  */
 final class GetAppointmentsController
 {
-    private DashboardMetricsRepositoryInterface $metricsRepository;
-
-    /**
-     * Se inyecta DashboardMetricsRepositoryInterface porque ya contiene
-     * el método getTodayAppointments() con JOINs optimizados (Skill 12).
-     */
-    public function __construct(DashboardMetricsRepositoryInterface $metricsRepository)
-    {
-        $this->metricsRepository = $metricsRepository;
-    }
+    public function __construct(
+        private readonly AppointmentRepositoryInterface $appointmentRepository
+    ) {}
 
     /**
      * Maneja la petición GET /api/v1/booking/appointments.
-     *
-     * Parámetros de consulta soportados:
-     *   - date=today  â  Retorna citas del día actual
-     *   - date=YYYY-MM-DD â  Retorna citas de una fecha específica
      *
      * @param array<string, string> $params Parámetros de ruta inyectados por el Router.
      */
     public function handle(array $params = []): void
     {
         try {
-            // Skill 10 â¬ Casteo explícito y sanitización perimetral del query param
-            $dateParam = (string) ($_GET['date'] ?? '');
+            $tz = new DateTimeZone('America/Bogota');
+            $dateStartParam = trim((string) ($_GET['date_start'] ?? ''));
+            $dateEndParam   = trim((string) ($_GET['date_end'] ?? ''));
+            $profIdParam    = isset($_GET['professional_id']) && $_GET['professional_id'] !== '' && $_GET['professional_id'] !== 'todos'
+                ? (int) $_GET['professional_id']
+                : null;
 
-            // Skill 7 â¬ DateTimeImmutable con zona horaria explícita
-            if ($dateParam === 'today' || $dateParam === '') {
-                $now = new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota'));
-                $date = $now->format('Y-m-d');
-            } else {
-                // Validar formato de fecha YYYY-MM-DD
-                $parsed = \DateTimeImmutable::createFromFormat(
-                    'Y-m-d',
-                    $dateParam,
-                    new \DateTimeZone('America/Bogota')
+            if ($dateStartParam !== '' && $dateEndParam !== '') {
+                $startParsed = DateTimeImmutable::createFromFormat('Y-m-d', $dateStartParam, $tz);
+                $endParsed   = DateTimeImmutable::createFromFormat('Y-m-d', $dateEndParam, $tz);
+
+                if ($startParsed === false || $endParsed === false) {
+                    ResponseHelper::json(
+                        statusCode: 400,
+                        success: false,
+                        message: 'Los parámetros "date_start" y "date_end" deben tener formato YYYY-MM-DD.',
+                        data: []
+                    );
+                    return;
+                }
+
+                $appointments = $this->appointmentRepository->getAppointmentsForDateRange(
+                    $startParsed->format('Y-m-d') . ' 00:00:00',
+                    $endParsed->format('Y-m-d') . ' 23:59:59',
+                    $profIdParam !== null && $profIdParam > 0 ? $profIdParam : null
                 );
 
+                ResponseHelper::json(
+                    statusCode: 200,
+                    success: true,
+                    message: 'Citas obtenidas exitosamente.',
+                    data: $appointments
+                );
+                return;
+            }
+
+            // Modo compatibilidad: ?date=today | YYYY-MM-DD
+            $dateParam = trim((string) ($_GET['date'] ?? ''));
+
+            if ($dateParam === 'today' || $dateParam === '') {
+                $date = (new DateTimeImmutable('now', $tz))->format('Y-m-d');
+            } else {
+                $parsed = DateTimeImmutable::createFromFormat('Y-m-d', $dateParam, $tz);
                 if ($parsed === false) {
                     ResponseHelper::json(
                         statusCode: 400,
@@ -65,12 +85,16 @@ final class GetAppointmentsController
                         message: 'El parámetro "date" debe ser "today" o una fecha en formato YYYY-MM-DD.',
                         data: []
                     );
+                    return;
                 }
-
                 $date = $parsed->format('Y-m-d');
             }
 
-            $appointments = $this->metricsRepository->getTodayAppointments($date);
+            $appointments = $this->appointmentRepository->getAppointmentsForDateRange(
+                $date . ' 00:00:00',
+                $date . ' 23:59:59',
+                $profIdParam !== null && $profIdParam > 0 ? $profIdParam : null
+            );
 
             ResponseHelper::json(
                 statusCode: 200,

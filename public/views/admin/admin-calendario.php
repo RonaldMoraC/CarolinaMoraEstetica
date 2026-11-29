@@ -28,6 +28,60 @@ $extraCSS = <<<CSS
     position: sticky;
     top: 24px;
 }
+.calendar-timeline {
+    display: grid;
+    grid-template-columns: 80px repeat(6, 1fr);
+    background: var(--bg-card, #ffffff);
+    border: 1px solid var(--border-color, #e2e8f0);
+    border-radius: 8px;
+    overflow-x: auto;
+    box-shadow: var(--shadow-sm, 0 1px 2px rgba(0,0,0,0.05));
+}
+.calendar-header-cell {
+    padding: 12px 8px;
+    text-align: center;
+    font-weight: 600;
+    font-size: 0.85rem;
+    background: var(--bg-hover, #f8fafc);
+    border-bottom: 2px solid var(--border-color, #e2e8f0);
+    border-right: 1px solid var(--border-color, #e2e8f0);
+}
+.calendar-time-cell {
+    padding: 8px;
+    text-align: right;
+    font-size: 0.75rem;
+    color: var(--text-muted, #64748b);
+    border-bottom: 1px solid var(--border-color, #e2e8f0);
+    border-right: 1px solid var(--border-color, #e2e8f0);
+    background: var(--bg-hover, #f8fafc);
+}
+.calendar-slot {
+    min-height: 60px;
+    border-bottom: 1px solid var(--border-color, #e2e8f0);
+    border-right: 1px solid var(--border-color, #e2e8f0);
+    position: relative;
+    padding: 2px;
+}
+.appointment-block {
+    font-size: 0.75rem;
+    padding: 4px 6px;
+    border-radius: 4px;
+    margin-bottom: 2px;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+    transition: transform 0.1s ease;
+}
+.appointment-block:hover {
+    transform: scale(1.02);
+}
+.appointment-block--nail { background: linear-gradient(135deg, #fbcfe8 0%, #f9a8d4 100%); border-left: 3px solid #ec4899; color: #831843; }
+.appointment-block--facial { background: linear-gradient(135deg, #dbeafe 0%, #93c5fd 100%); border-left: 3px solid #3b82f6; color: #1e3a8a; }
+.appointment-block--brows { background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%); border-left: 3px solid #f59e0b; color: #78350f; }
+.appointment-block--laser { background: linear-gradient(135deg, #e0e7ff 0%, #c7d2fe 100%); border-left: 3px solid #6366f1; color: #312e81; }
+
 @media (max-width: 992px) {
     .calendar-layout {
         flex-direction: column;
@@ -55,6 +109,7 @@ ob_start();
                 <button class="btn btn--outline btn--sm" onclick="cambiarSemana(-1)">← Anterior</button>
                 <button class="btn btn--primary btn--sm" id="btnHoy">Hoy</button>
                 <button class="btn btn--outline btn--sm" onclick="cambiarSemana(1)">Siguiente →</button>
+                <button class="btn btn--success btn--sm" onclick="abrirModalNuevaCita()">+ Nueva Cita</button>
             </div>
             <span class="text-muted fw-semibold" id="rangoSemanal" style="margin-left: auto;"></span>
         </div>
@@ -81,312 +136,14 @@ $extraJS = <<<'JS'
 document.addEventListener('DOMContentLoaded', () => {
     const api = window.adminApi;
     const alerts = window.adminAlerts;
+    const modal = window.adminModal;
 
-    // Rango horario ampliado de 08:00 AM a 08:00 PM para evitar ocultar citas vespertinas
-    const HORAS = [
-        '08:00 AM', '09:00 AM', '10:00 AM', '11:00 AM', '12:00 PM',
-        '01:00 PM', '02:00 PM', '03:00 PM', '04:00 PM', '05:00 PM',
-        '06:00 PM', '07:00 PM', '08:00 PM'
-    ];
-    const DIAS_NOMBRES = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
-
-    let semanaActual = new Date();
+    let fechaActual = new Date();
     let citasData = [];
-    let profesionales = [];
-
-    // Inicializar
-    inicializarCalendario();
-    cargarProfesionales();
-    cargarCitasSemana();
-
-    document.getElementById('filtroProfesional').addEventListener('change', filtrarCitas);
-    document.getElementById('btnHoy').addEventListener('click', () => {
-        semanaActual = new Date();
-        inicializarCalendario();
-        cargarCitasSemana();
-    });
-
-    // Delegación de eventos para clics en bloques de citas
-    document.getElementById('calendarTimeline').addEventListener('click', (e) => {
-        const block = e.target.closest('.appointment-block');
-        if (!block) return;
-        const citaId = block.dataset.id;
-        const cita = citasData.find(c => String(c.appointment_id) === String(citaId));
-        if (cita) {
-            verDetallesCita(cita);
-        }
-    });
-
-    /**
-     * Inicializa la estructura del calendario con la semana actual
-     */
-    function inicializarCalendario() {
-        const inicioSemana = obtenerInicioSemana(semanaActual);
-        const timeline = document.getElementById('calendarTimeline');
-
-        // Calcular días de la semana (Lun-Sáb, 6 días)
-        const dias = [];
-        for (let i = 1; i <= 6; i++) {
-            const fecha = new Date(inicioSemana);
-            fecha.setDate(fecha.getDate() + i);
-            dias.push(fecha);
-        }
-
-        // Actualizar rango semanal
-        const primerDia = dias[0];
-        const ultimoDia = dias[dias.length - 1];
-        document.getElementById('rangoSemanal').textContent =
-            `${formatFecha(primerDia)} - ${formatFecha(ultimoDia)}`;
-
-        // Generar headers
-        let html = '<div class="timeline-header">Hora</div>';
-        dias.forEach(fecha => {
-            const nombreDia = DIAS_NOMBRES[fecha.getDay()];
-            const numDia = fecha.getDate();
-            html += `<div class="timeline-header">${nombreDia} ${numDia}</div>`;
-        });
-
-        // Generar filas de horas
-        HORAS.forEach(hora => {
-            html += `<div class="time-cell">${hora}</div>`;
-            dias.forEach((fecha, idx) => {
-                html += `<div class="calendar-cell" id="cell-${idx}-${hora.replace(/[:\s]/g, '')}" data-day="${idx}" data-hour="${hora}"></div>`;
-            });
-        });
-
-        timeline.innerHTML = html;
-    }
-
-    /**
-     * Obtiene el inicio de la semana (lunes)
-     * @param {Date} fecha
-     * @returns {Date}
-     */
-    function obtenerInicioSemana(fecha) {
-        const d = new Date(fecha);
-        const day = d.getDay();
-        const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-        return new Date(d.setDate(diff));
-    }
-
-    /**
-     * Formatea una fecha legible
-     * @param {Date} fecha
-     * @returns {string}
-     */
-    function formatFecha(fecha) {
-        const opciones = { day: 'numeric', month: 'short' };
-        return fecha.toLocaleDateString('es-CO', opciones);
-    }
-
-    /**
-     * Cambia la semana visible
-     * @param {number} delta - -1 anterior, +1 siguiente
-     */
-    window.cambiarSemana = function(delta) {
-        semanaActual.setDate(semanaActual.getDate() + (delta * 7));
-        inicializarCalendario();
-        cargarCitasSemana();
-    };
-
-    /**
-     * Carga los profesionales disponibles
-     */
-    async function cargarProfesionales() {
-        try {
-            if (api) {
-                const res = await api.get('/staffing/professionals');
-                if (res.success && res.data) {
-                    profesionales = res.data;
-                    const select = document.getElementById('filtroProfesional');
-                    // Mantener opción por defecto y añadir profesionales
-                    select.innerHTML = '<option value="todos">Todos los profesionales</option>';
-                    profesionales.forEach(p => {
-                        const option = document.createElement('option');
-                        option.value = p.professional_profile_id;
-                        option.textContent = `${p.first_name} ${p.last_name}`;
-                        select.appendChild(option);
-                    });
-                    return;
-                }
-            }
-        } catch (error) {
-            console.warn('[Calendario] API no disponible para profesionales');
-        }
-
-        profesionales = [];
-        const select = document.getElementById('filtroProfesional');
-        select.innerHTML = '<option value="todos">Todos los profesionales</option>';
-    }
-
-    /**
-     * Carga las citas de la semana desde la API
-     */
-    async function cargarCitasSemana() {
-        const filtro = document.getElementById('filtroProfesional').value;
-
-        try {
-            if (api) {
-                const inicio = obtenerInicioSemana(semanaActual);
-                const fin = new Date(inicio);
-                fin.setDate(fin.getDate() + 7);
-
-                const params = new URLSearchParams({
-                    date_start: inicio.toISOString().split('T')[0],
-                    date_end: fin.toISOString().split('T')[0],
-                });
-                if (filtro !== 'todos') params.append('professional_id', filtro);
-
-                const res = await api.get(`/booking/appointments?${params}`);
-                if (res.success && res.data) {
-                    citasData = res.data;
-                    renderCitas();
-                    return;
-                }
-            }
-        } catch (error) {
-            console.warn('[Calendario] API no disponible:', error.message);
-        }
-
-        citasData = [];
-        renderCitas();
-    }
-
-    /**
-     * Renderiza las citas en las celdas del calendario
-     */
-    function renderCitas() {
-        // Limpiar celdas
-        document.querySelectorAll('.calendar-cell').forEach(cell => cell.innerHTML = '');
-
-        citasData.forEach(cita => {
-            const fecha = new Date(cita.scheduled_timestamp.replace(' ', 'T'));
-            const dayIdx = fecha.getDay();
-            if (dayIdx === 0 || dayIdx === 7) return; // Saltar domingos
-
-            const cellIdx = dayIdx - 1;
-            const hora = fecha.getHours();
-
-            // Mapeo dinámico de horas relativas a las 08:00 AM base
-            const horaIndex = hora - 8;
-            if (horaIndex < 0 || horaIndex >= HORAS.length) return;
-            const horaStr = HORAS[horaIndex];
-
-            const cellId = `cell-${cellIdx}-${horaStr.replace(/[:\s]/g, '')}`;
-            const cell = document.getElementById(cellId);
-            if (!cell) return;
-
-            const catClass = cita.service_category === 'nail' ? 'appointment-block--nail'
-                           : cita.service_category === 'facial' ? 'appointment-block--facial' : '';
-
-            const block = document.createElement('div');
-            block.className = `appointment-block ${catClass}`;
-            block.dataset.id = cita.appointment_id;
-            block.innerHTML = `
-                <strong>${escapeHtml(cita.client_name)}</strong><br>
-                <span style="font-size:0.7rem;">${escapeHtml(cita.service_name)}</span>
-            `;
-
-            cell.appendChild(block);
-        });
-    }
-
-    /**
-     * Filtra las citas por profesional seleccionado
-     */
-    function filtrarCitas() {
-        cargarCitasSemana();
-    }
-
-    /**
-     * Muestra los detalles de una cita en el panel lateral
-     * @param {object} cita
-     */
-    function verDetallesCita(cita) {
-        const contenedor = document.getElementById('contenidoDetalles');
-        const statusMap = {
-            'PENDING': { label: 'Programada', class: 'badge--info' },
-            'CONFIRMED': { label: 'Confirmada', class: 'badge--success' },
-            'IN_PROGRESS': { label: 'En Curso', class: 'badge--warning' },
-            'COMPLETED': { label: 'Completada', class: 'badge--success' },
-            'CANCELLED': { label: 'Cancelada', class: 'badge--danger' },
-            'NOSHOW': { label: 'No Asistió', class: 'badge--neutral' }
-        };
-        const status = statusMap[cita.appointment_status] || { label: cita.appointment_status, class: 'badge--neutral' };
-
-        contenedor.innerHTML = `
-            <div class="mb-3">
-                <label class="form-label" style="font-size:0.75rem;">SERVICIO</label>
-                <div class="fw-bold" style="font-size:1.1rem;">${escapeHtml(cita.service_name)}</div>
-            </div>
-            <div class="mb-3">
-                <label class="form-label" style="font-size:0.75rem;">CLIENTE</label>
-                <div>${escapeHtml(cita.client_name)}</div>
-            </div>
-            <div class="mb-3">
-                <label class="form-label" style="font-size:0.75rem;">HORA PROGRAMADA</label>
-                <div>⏰ ${cita.scheduled_timestamp}</div>
-            </div>
-            <div class="mb-3">
-                <label class="form-label" style="font-size:0.75rem;">PROFESIONAL</label>
-                <div>👤 ${escapeHtml(cita.professional_name)}</div>
-            </div>
-            <div class="mb-3">
-                <label class="form-label" style="font-size:0.75rem;">ESTADO</label>
-                <div><span class="badge ${status.class}">${status.label}</span></div>
-            </div>
-            <div class="mb-3">
-                <label class="form-label" style="font-size:0.75rem;">VALOR</label>
-                <div class="fw-bold text-success">${new Intl.NumberFormat('es-CO', {
-                    style: 'currency',
-                    currency: 'COP',
-                    minimumFractionDigits: 0
-                }).format(cita.total_price || 0)}</div>
-            </div>
-            <div class="d-flex gap-2 mt-4">
-                <button class="btn btn--outline btn--sm" style="flex:1;" onclick="reprogramarCita(${cita.appointment_id})">Reasignar</button>
-                <button class="btn btn--outline-danger btn--sm" style="flex:1;" onclick="cancelarCita(${cita.appointment_id})">Cancelar</button>
-            </div>
-        `;
-    }
-
-    /**
-     * Abre flujo de reprogramación conectado al control de recepción/agendamiento
-     * @param {number} id
-     */
-    window.reprogramarCita = function(id) {
-        if (alerts) {
-            alerts.info('Redirigiendo al panel de recepción para gestión y cambio de estado de la cita #' + id);
-        }
-        setTimeout(() => {
-            window.location.href = basePath + '/admin/recepcion';
-        }, 1200);
-    };
-
-    /**
-     * Cancela una cita
-     * @param {number} id
-     */
-    window.cancelarCita = async function(id) {
-        if (!confirm('¿Confirmar la cancelación de esta cita?')) return;
-
-        try {
-            if (api) {
-                const res = await api.patch(`/booking/appointments/${id}/cancel`, {
-                    change_reason: 'Cancelación desde el calendario maestro por recepción.'
-                });
-                if (res.success) {
-                    if (alerts) alerts.success('Cita cancelada exitosamente.');
-                    cargarCitasSemana();
-                    document.getElementById('contenidoDetalles').innerHTML = '<p class="text-center text-muted" style="padding:20px 0;">Seleccione una cita para ver sus detalles.</p>';
-                }
-            } else {
-                if (alerts) alerts.success('Cita cancelada (modo simulación).');
-            }
-        } catch (error) {
-            if (alerts) alerts.error(error.message || 'Error al cancelar la cita.');
-        }
-    };
+    let profesionalesData = [];
+    let cacheClientesList = [];
+    let cacheServiciosList = [];
+    let cacheServiciosMap = {};
 
     function escapeHtml(str) {
         if (!str) return '';
@@ -394,6 +151,548 @@ document.addEventListener('DOMContentLoaded', () => {
         div.textContent = str;
         return div.innerHTML;
     }
+
+    window.cambiarSemana = function(delta) {
+        fechaActual.setDate(fechaActual.getDate() + (delta * 7));
+        inicializarCalendario();
+    };
+
+    const btnHoy = document.getElementById('btnHoy');
+    if (btnHoy) {
+        btnHoy.addEventListener('click', () => {
+            fechaActual = new Date();
+            inicializarCalendario();
+        });
+    }
+
+    const filtroProf = document.getElementById('filtroProfesional');
+    if (filtroProf) {
+        filtroProf.addEventListener('change', () => {
+            renderCitas();
+        });
+    }
+
+    async function cargarProfesionalesFiltro() {
+        try {
+            const res = await api.get('/staffing/professionals');
+            if (res.success && res.data) {
+                profesionalesData = res.data;
+                const select = document.getElementById('filtroProfesional');
+                if (select) {
+                    let html = '<option value="todos">Todos los profesionales</option>';
+                    profesionalesData.forEach(p => {
+                        html += `<option value="${p.professional_profile_id}">${escapeHtml(p.display_name || p.first_name + ' ' + p.last_name)}</option>`;
+                    });
+                    select.innerHTML = html;
+                }
+            }
+        } catch (e) {
+            console.warn('No se pudieron cargar profesionales para el filtro', e);
+        }
+    }
+
+    async function inicializarCalendario() {
+        const timeline = document.getElementById('calendarTimeline');
+        const rangoSemanal = document.getElementById('rangoSemanal');
+        if (!timeline) return;
+
+        // Calcular inicio de semana (Lunes)
+        const curr = new Date(fechaActual);
+        // Ajustamos la fecha para que inicie en Lunes correctamente según la zona horaria local
+        const day = curr.getDay();
+        const diff = curr.getDate() - day + (day === 0 ? -6 : 1);
+        const inicioSemana = new Date(curr.getFullYear(), curr.getMonth(), diff);
+        inicioSemana.setHours(0, 0, 0, 0);
+
+        const finSemana = new Date(inicioSemana);
+        finSemana.setDate(finSemana.getDate() + 5); // Sábado
+        finSemana.setHours(23, 59, 59, 999);
+
+        if (rangoSemanal) {
+            const opciones = { day: 'numeric', month: 'short', year: 'numeric' };
+            rangoSemanal.textContent = `${inicioSemana.toLocaleDateString('es-CO', opciones)} - ${finSemana.toLocaleDateString('es-CO', opciones)}`;
+        }
+
+        // Generar días (Lun-Sáb, 6 días)
+        const dias = [];
+        for (let i = 0; i < 6; i++) {
+            const fecha = new Date(inicioSemana);
+            fecha.setDate(fecha.getDate() + i);
+            dias.push(fecha);
+        }
+
+        const horas = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
+
+        // Construir HTML del grid
+        let html = '<div class="calendar-header-cell">Hora</div>';
+        dias.forEach(d => {
+            const nombreDia = d.toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' });
+            html += `<div class="calendar-header-cell">${escapeHtml(nombreDia)}</div>`;
+        });
+
+        horas.forEach(h => {
+            const horaLabel = h < 10 ? `0${h}:00 AM` : (h === 12 ? '12:00 PM' : (h > 12 ? `${h-12 < 10 ? '0'+(h-12) : h-12}:00 PM` : `${h}:00 AM`));
+            html += `<div class="calendar-time-cell">${horaLabel}</div>`;
+            dias.forEach((d, dIdx) => {
+                const year = d.getFullYear();
+                const month = String(d.getMonth() + 1).padStart(2, '0');
+                const day = String(d.getDate()).padStart(2, '0');
+                const fechaIso = `${year}-${month}-${day}`;
+                const slotId = `slot_${fechaIso}_${h}`;
+                html += `<div class="calendar-slot" id="${slotId}" data-date="${fechaIso}" data-hour="${h}"></div>`;
+            });
+        });
+
+        timeline.innerHTML = html;
+
+        // Cargar citas del rango
+        const startDateStr = `${inicioSemana.getFullYear()}-${String(inicioSemana.getMonth() + 1).padStart(2, '0')}-${String(inicioSemana.getDate()).padStart(2, '0')}`;
+        const endDateStr = `${finSemana.getFullYear()}-${String(finSemana.getMonth() + 1).padStart(2, '0')}-${String(finSemana.getDate()).padStart(2, '0')}`;
+
+
+        try {
+            const profFiltroVal = filtroProf ? filtroProf.value : 'todos';
+            let endpoint = `/booking/appointments?date_start=${startDateStr.split(' ')[0]}&date_end=${endDateStr.split(' ')[0]}`;
+            if (profFiltroVal !== 'todos') {
+                endpoint += `&professional_id=${profFiltroVal}`;
+            }
+            const res = await api.get(endpoint);
+            if (res.success && res.data) {
+                citasData = res.data;
+            } else {
+                citasData = [];
+            }
+        } catch (e) {
+            console.error('Error al cargar citas:', e);
+            citasData = [];
+        }
+
+        renderCitas();
+        configurarClicsSlots();
+    }
+
+    function renderCitas() {
+        // Limpiar bloques existentes en los slots
+        document.querySelectorAll('.calendar-slot').forEach(slot => {
+            slot.innerHTML = '';
+        });
+
+        const profFiltroVal = filtroProf ? filtroProf.value : 'todos';
+
+        citasData.forEach(cita => {
+            if (profFiltroVal !== 'todos' && String(cita.professional_profile_id) !== String(profFiltroVal)) {
+                return;
+            }
+
+            // Parsear fecha (YYYY-MM-DD HH:MM:SS)
+            // Usamos formato local para evitar desplazamiento por UTC
+            const [datePart, timePart] = cita.scheduled_timestamp.split(' ');
+            const [year, month, day] = datePart.split('-').map(Number);
+            const [hour, minute] = timePart.split(':').map(Number);
+            const fecha = new Date(year, month - 1, day, hour, minute);
+
+            if (isNaN(fecha.getTime())) {
+                console.error('Fecha inválida para cita:', cita.scheduled_timestamp);
+                return;
+            }
+
+            // Obtener datos básicos para posición
+            const dayOfWeek = fecha.getDay(); // 0 = Domingo, 1 = Lunes, ...
+            const hora = fecha.getHours();
+
+            // Validar rango visual (Solo queremos de Lunes a Sábado, horas 8 a 19)
+            if (dayOfWeek === 0 || dayOfWeek > 6) return;
+            if (hora < 8 || hora > 19) return;
+
+            // Formato YYYY-MM-DD local
+            const fechaIso = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            const slotId = `slot_${fechaIso}_${hora}`;
+            const cell = document.getElementById(slotId);
+            if (!cell) {
+                console.warn('Slot no encontrado:', slotId);
+                return;
+            }
+
+            // Renderizado del bloque
+            const catMap = {
+                'Micropigmentación': 'appointment-block--nail',
+                'Estética Facial y Avanzada': 'appointment-block--facial',
+                'Cejas, Pestañas y Cera': 'appointment-block--brows',
+                'Depilación Láser': 'appointment-block--laser'
+            };
+            const catClass = catMap[cita.service_category] || '';
+
+            const block = document.createElement('div');
+            block.className = `appointment-block ${catClass}`;
+
+            // Cálculo de duración visual si es mayor a 60 min
+            const duracion = parseInt(cita.duration_minutes || 60, 10);
+            if (duracion > 60) {
+                block.style.height = `${(duracion / 60) * 60}px`;
+            }
+
+            block.title = `${cita.service_name || 'Sin servicio'} - ${cita.client_name || 'Cliente'} (${cita.professional_name || 'Sin prof.'})`;
+
+            const horaFormateada = fecha.toLocaleTimeString('es-CO', {hour: '2-digit', minute:'2-digit'});
+
+            // Usar textContent para seguridad XSS
+            const strong = document.createElement('strong');
+            strong.textContent = horaFormateada;
+            const span = document.createElement('span');
+            span.textContent = ` ${cita.client_name || 'Cita'}`;
+
+            block.appendChild(strong);
+            block.appendChild(span);
+
+            block.addEventListener('click', (e) => {
+                e.stopPropagation();
+                verDetallesCita(cita);
+            });
+
+            cell.appendChild(block);
+        });
+    }
+
+    function configurarClicsSlots() {
+        document.querySelectorAll('.calendar-slot').forEach(slot => {
+            slot.addEventListener('click', () => {
+                const date = slot.getAttribute('data-date');
+                const hour = slot.getAttribute('data-hour');
+                const timeFormatted = `${hour.padStart(2, '0')}:00`;
+                abrirModalNuevaCita(date, timeFormatted);
+            });
+        });
+    }
+
+    function verDetallesCita(cita) {
+        const panel = document.getElementById('contenidoDetalles');
+        if (!panel) return;
+
+        const estadoBadge = cita.appointment_status === 'CONFIRMED' ? '<span class="badge badge--success">Confirmada</span>'
+                          : cita.appointment_status === 'COMPLETED' ? '<span class="badge badge--info">Completada</span>'
+                          : cita.appointment_status === 'CANCELLED' ? '<span class="badge badge--danger">Cancelada</span>'
+                          : `<span class="badge badge--warning">${escapeHtml(cita.appointment_status)}</span>`;
+
+        panel.innerHTML = `
+            <div style="text-align: left; display: flex; flex-direction: column; gap: 10px; font-size: 0.9rem;">
+                <div><strong>Servicio:</strong> ${escapeHtml(cita.service_name)}</div>
+                <div><strong>Categoría:</strong> ${escapeHtml(cita.service_category || 'General')}</div>
+                <div><strong>Cliente:</strong> ${escapeHtml(cita.client_name)} <br><small class="text-muted">${escapeHtml(cita.client_phone || '')}</small></div>
+                <div><strong>Profesional:</strong> ${escapeHtml(cita.professional_name)}</div>
+                <div><strong>Fecha y Hora:</strong> ${escapeHtml(cita.scheduled_timestamp)}</div>
+                <div><strong>Duración:</strong> ${escapeHtml(String(cita.duration_minutes || 60))} mins</div>
+                <div><strong>Precio:</strong> $${Number(cita.final_price || cita.total_price || 0).toLocaleString('es-CO')}</div>
+                <div><strong>Estado:</strong> ${estadoBadge}</div>
+                ${cita.notes ? `<div><strong>Notas:</strong> ${escapeHtml(cita.notes)}</div>` : ''}
+                <div class="d-flex gap-1 mt-2">
+                    ${cita.appointment_status === 'CONFIRMED' ? `<button class="btn btn--danger btn--sm" onclick="cancelarCita(${cita.appointment_id})">Cancelar Cita</button>` : ''}
+                </div>
+            </div>
+        `;
+    }
+
+    window.cancelarCita = async function(citaId) {
+        if (!confirm('¿Estás seguro de deseas cancelar esta cita?')) return;
+        try {
+            const res = await api.post(`/booking/appointments/${citaId}/cancel`, { reason: 'Cancelada desde calendario administrativo' });
+            if (res.success) {
+                alerts.success('Cita cancelada correctamente');
+                inicializarCalendario();
+                const panel = document.getElementById('contenidoDetalles');
+                if (panel) panel.innerHTML = '<p>Seleccione una cita en el calendario para inspeccionar sus detalles.</p>';
+            } else {
+                alerts.error(res.message || 'Error al cancelar la cita');
+            }
+        } catch (e) {
+            alerts.error('Error de conexión al cancelar la cita');
+        }
+    };
+
+    async function cargarServiciosParaCitaCompleta() {
+        try {
+            const res = await api.get('/catalog/services');
+            if (res.success && res.data) {
+                cacheServiciosList = res.data;
+                cacheServiciosMap = {};
+                res.data.forEach(s => { cacheServiciosMap[s.service_id] = s; });
+            }
+        } catch (e) {
+            console.warn('No se pudieron cargar servicios', e);
+        }
+    }
+
+    async function cargarTodosLosClientesParaBusqueda() {
+        try {
+            const res = await api.get('/admin/users');
+            if (res.success && res.data) {
+                cacheClientesList = res.data.filter(u => u.role_name === 'CLIENT' || String(u.role_id) === '3' || u.role === 'CLIENT' || u.role_id === 3);
+            }
+        } catch (e) {
+            console.warn('No se pudieron cargar clientes', e);
+        }
+    }
+
+    window.abrirModalNuevaCita = async function(prefillDate = '', prefillTime = '') {
+        const fechaHoy = prefillDate || new Date().toISOString().split('T')[0];
+        const horaSeleccionada = prefillTime || '09:00';
+
+        modal.open({
+            title: 'Registrar Nueva Cita',
+            body: `
+                <div id="formNuevaCita" style="display: flex; flex-direction: column; gap: 12px; font-size: 0.9rem;">
+                    <div>
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label class="form-label mb-0 fw-bold">Cliente</label>
+                            <button type="button" class="btn btn--outline btn--sm" style="font-size:0.75rem; padding:2px 8px;" onclick="abrirModalNuevoClienteRapido()">+ Nuevo Cliente</button>
+                        </div>
+                        <input type="text" id="newCitaClientSearch" class="form-control" placeholder="Escriba para buscar cliente (nombre, teléfono)..." autocomplete="off">
+                        <select id="newCitaClient" class="form-control mt-1" size="3" style="display:none; font-size:0.85rem; cursor:pointer;"></select>
+                        <input type="hidden" id="newCitaClientId" value="">
+                        <div id="clienteSeleccionadoBadge" class="text-success fw-semibold mt-1" style="font-size:0.8rem; display:none;"></div>
+                    </div>
+                    <div>
+                        <label class="form-label mb-1 fw-bold">Servicio</label>
+                        <input type="text" id="newCitaServiceSearch" class="form-control" placeholder="Escriba para buscar servicio..." autocomplete="off">
+                        <select id="newCitaService" class="form-control mt-1" size="3" style="display:none; font-size:0.85rem; cursor:pointer;"></select>
+                        <input type="hidden" id="newCitaServiceId" value="">
+                        <div id="servicioSeleccionadoBadge" class="text-success fw-semibold mt-1" style="font-size:0.8rem; display:none;"></div>
+                        <div id="slotConflictWarning" class="alert alert--danger mt-2" style="display:none; font-size:0.8rem; padding:8px; border:1px solid #fee2e2; background:#fef2f2; color:#b91c1c; border-radius:4px;"></div>
+                    </div>
+                    <div>
+                        <label class="form-label mb-1 fw-bold">Profesional</label>
+                        <select id="newCitaProf" class="form-control"><option value="">Seleccione profesional...</option></select>
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                        <div><label class="form-label mb-1 fw-bold">Fecha</label><input type="date" id="newCitaDate" class="form-control" value="${fechaHoy}"></div>
+                        <div><label class="form-label mb-1 fw-bold">Hora</label><input type="time" id="newCitaTime" class="form-control" value="${horaSeleccionada}"></div>
+                    </div>
+                    <div><label class="form-label mb-1 fw-bold">Notas</label><textarea id="newCitaNotes" class="form-control" rows="2"></textarea></div>
+                </div>
+            `,
+            buttons: [
+                { label: 'Cancelar', class: 'btn--outline', close: true },
+                { label: 'Guardar Cita', class: 'btn--primary', close: false, onClick: async () => await guardarNuevaCita() }
+            ]
+        });
+
+        await cargarServiciosParaCitaCompleta();
+        await cargarTodosLosClientesParaBusqueda();
+        setupBusquedaClientePredictiva();
+        setupBusquedaServicioPredictiva();
+
+        const srvId = document.getElementById('newCitaServiceId');
+        if (srvId) srvId.addEventListener('change', verificarConflictoHorarioEnVivo);
+
+        const profSelect = document.getElementById('newCitaProf');
+        if (profSelect) {
+            let profHtml = '<option value="">Cualquiera (Asignación automática)</option>';
+            if (profesionalesData.length > 0) {
+                profesionalesData.forEach(p => {
+                    profHtml += `<option value="${p.professional_profile_id}">${escapeHtml(p.display_name || p.first_name + ' ' + p.last_name)}</option>`;
+                });
+            }
+            profSelect.innerHTML = profHtml;
+        }
+    };
+
+    function setupBusquedaClientePredictiva() {
+        const searchInput = document.getElementById('newCitaClientSearch');
+        const selectBox = document.getElementById('newCitaClient');
+        const hiddenId = document.getElementById('newCitaClientId');
+        const badge = document.getElementById('clienteSeleccionadoBadge');
+        if (!searchInput || !selectBox) return;
+
+        searchInput.addEventListener('input', (e) => {
+            const query = e.target.value.toLowerCase().trim();
+            if (query === '') { hiddenId.value = ''; badge.style.display = 'none'; }
+            if (query.length < 2) { selectBox.style.display = 'none'; return; }
+            const filtrados = cacheClientesList.filter(u => {
+                const nombre = `${u.first_name} ${u.last_name}`.toLowerCase();
+                const telefono = String(u.auth_phone || '').toLowerCase();
+                return nombre.includes(query) || telefono.includes(query);
+            });
+            if (filtrados.length === 0) { selectBox.innerHTML = '<option value="">No se encontraron clientes</option>'; selectBox.style.display = 'block'; return; }
+            selectBox.innerHTML = filtrados.map(u => `<option value="${u.user_id}">${escapeHtml(u.first_name)} ${escapeHtml(u.last_name)} (${escapeHtml(u.auth_phone || 'Sin tel')})</option>`).join('');
+            selectBox.style.display = 'block';
+            selectBox.size = Math.min(filtrados.length, 5);
+        });
+
+        selectBox.addEventListener('click', () => {
+            const selectedId = selectBox.value;
+            if (!selectedId) return;
+            const clienteObj = cacheClientesList.find(u => String(u.user_id) === String(selectedId));
+            if (clienteObj) {
+                hiddenId.value = clienteObj.user_id;
+                searchInput.value = `${clienteObj.first_name} ${clienteObj.last_name}`;
+                selectBox.style.display = 'none';
+                badge.textContent = `✓ Seleccionado: ${clienteObj.first_name} ${clienteObj.last_name}`;
+                badge.style.display = 'block';
+            }
+        });
+    }
+
+    function setupBusquedaServicioPredictiva() {
+        const searchInput = document.getElementById('newCitaServiceSearch');
+        const selectBox = document.getElementById('newCitaService');
+        const hiddenId = document.getElementById('newCitaServiceId');
+        const badge = document.getElementById('servicioSeleccionadoBadge');
+        if (!searchInput || !selectBox) return;
+
+        searchInput.addEventListener('input', (e) => {
+            const query = e.target.value.toLowerCase().trim();
+            if (query === '') { hiddenId.value = ''; badge.style.display = 'none'; }
+            if (query.length < 2) { selectBox.style.display = 'none'; return; }
+            const filtrados = cacheServiciosList.filter(s => {
+                const nombre = s.name.toLowerCase();
+                const categoria = String(s.service_category || '').toLowerCase();
+                return nombre.includes(query) || categoria.includes(query);
+            });
+            selectBox.innerHTML = filtrados.length > 0 ? filtrados.map(s => `<option value="${s.service_id}">${escapeHtml(s.name)} (${s.duration_minutes} mins - $${Number(s.base_price || 0).toLocaleString('es-CO')})</option>`).join('') : '<option value="">No encontrados</option>';
+            selectBox.style.display = 'block';
+            selectBox.size = Math.min(filtrados.length, 5);
+        });
+
+        selectBox.addEventListener('change', () => {
+            const selectedId = selectBox.value;
+            if (!selectedId) return;
+            const s = cacheServiciosMap[selectedId];
+            if (s) {
+                hiddenId.value = s.service_id;
+                searchInput.value = s.name;
+                selectBox.style.display = 'none';
+                badge.textContent = `✓ Servicio: ${s.name}`;
+                badge.style.display = 'block';
+                verificarConflictoHorarioEnVivo();
+            }
+        });
+    }
+
+    function verificarConflictoHorarioEnVivo() {
+        const timeVal = document.getElementById('newCitaTime')?.value;
+        const warning = document.getElementById('slotConflictWarning');
+        const serviceId = document.getElementById('newCitaServiceId')?.value;
+        const dateVal = document.getElementById('newCitaDate')?.value;
+        if (!warning) return;
+
+        if (!dateVal || !timeVal || !serviceId) {
+            warning.style.display = 'none';
+            return;
+        }
+
+        const startTimeParts = timeVal.split(':');
+        const horaStart = parseInt(startTimeParts[0], 10);
+        const minutoStart = parseInt(startTimeParts[1], 10);
+
+        const [year, month, day] = dateVal.split('-').map(Number);
+        const startTime = new Date(year, month - 1, day, horaStart, minutoStart);
+        const endTime = new Date(startTime.getTime() + duracionServicio * 60000);
+
+        const colision = citasData.find(c => {
+            const [datePart, timePart] = c.scheduled_timestamp.split(' ');
+            const [y, m, d] = datePart.split('-').map(Number);
+            const [h, min] = timePart.split(':').map(Number);
+            const citaStart = new Date(y, m - 1, d, h, min);
+
+            const citaEnd = new Date(citaStart.getTime() + (parseInt(c.duration_minutes || 60, 10)) * 60000);
+            return (startTime < citaEnd && endTime > citaStart);
+        });
+
+        if (colision) {
+            warning.innerHTML = `⚠️ Conflicto: Ya existe otra cita programada en este horario (${colision.scheduled_timestamp.split(' ')[1].substring(0,5)}).`;
+            warning.style.display = 'block';
+        } else {
+            warning.style.display = 'none';
+        }
+    }
+
+    async function guardarNuevaCita() {
+        let clientId = document.getElementById('newCitaClientId')?.value;
+        const clientSearchInput = document.getElementById('newCitaClientSearch')?.value;
+        if (!clientId && clientSearchInput && cacheClientesList.length > 0) {
+            const clienteEncontrado = cacheClientesList.find(u => {
+                const nombreCompleto = `${u.first_name} ${u.last_name}`.toLowerCase();
+                const telefono = String(u.auth_phone || '');
+                return nombreCompleto.includes(clientSearchInput.toLowerCase()) || telefono.includes(clientSearchInput);
+            });
+            if (clienteEncontrado) clientId = clienteEncontrado.user_id;
+        }
+
+        const serviceId = document.getElementById('newCitaServiceId')?.value;
+        let profId = document.getElementById('newCitaProf')?.value;
+        const dateInput = document.getElementById('newCitaDate');
+        const timeInput = document.getElementById('newCitaTime');
+        const notesInput = document.getElementById('newCitaNotes');
+
+        if (!clientId) { alerts.error('Por favor seleccione un cliente de la lista.'); return; }
+        if (!serviceId) { alerts.error('Por favor seleccione un servicio de la lista.'); return; }
+        if (!dateInput?.value || !timeInput?.value) { alerts.error('Por favor seleccione fecha y hora.'); return; }
+        if (!profId || profId === '') profId = 1;
+
+        const data = {
+            client_profile_id: parseInt(clientId, 10),
+            service_id: parseInt(serviceId, 10),
+            professional_profile_id: parseInt(profId, 10),
+            branch_id: 1,
+            scheduled_date: dateInput.value,
+            scheduled_time: timeInput.value,
+            notes: notesInput ? notesInput.value : null,
+            appointment_status: 'CONFIRMED'
+        };
+
+        try {
+            const res = await api.post('/booking/appointments', data);
+            if (res.success) {
+                alerts.success('¡Cita agendada con éxito!');
+                inicializarCalendario();
+                modal.close();
+            } else {
+                alerts.error(res.message || 'Error al guardar la cita.');
+            }
+        } catch (e) {
+            alerts.error(e.message || 'Error de conexión al guardar la cita.');
+        }
+    }
+
+    window.abrirModalNuevoClienteRapido = function() {
+        modal.open({
+            title: 'Nuevo Cliente Rápido',
+            body: `
+                <div style="display:flex; flex-direction:column; gap:10px;">
+                    <div><label class="form-label mb-1">Nombre</label><input type="text" id="rapidoFirstName" class="form-control"></div>
+                    <div><label class="form-label mb-1">Apellido</label><input type="text" id="rapidoLastName" class="form-control"></div>
+                    <div><label class="form-label mb-1">Teléfono</label><input type="text" id="rapidoPhone" class="form-control"></div>
+                    <div><label class="form-label mb-1">Email</label><input type="email" id="rapidoEmail" class="form-control"></div>
+                </div>
+            `,
+            buttons: [
+                { label: 'Cancelar', class: 'btn--outline', close: true },
+                { label: 'Crear Cliente', class: 'btn--primary', close: false, onClick: async () => {
+                    const first_name = document.getElementById('rapidoFirstName').value;
+                    const last_name = document.getElementById('rapidoLastName').value;
+                    const auth_phone = document.getElementById('rapidoPhone').value;
+                    const email = document.getElementById('rapidoEmail').value || `${auth_phone || Date.now()}@client.com`;
+                    if (!first_name || !auth_phone) { alerts.error('Nombre y teléfono son obligatorios'); return; }
+                    try {
+                        const res = await api.post('/admin/users', { first_name, last_name, auth_phone, email, role_id: 3, password: 'ClientPassword123*' });
+                        if (res.success) {
+                            alerts.success('Cliente creado con éxito');
+                            await cargarTodosLosClientesParaBusqueda();
+                            modal.close();
+                        } else {
+                            alerts.error(res.message || 'Error al crear cliente');
+                        }
+                    } catch (e) {
+                        alerts.error(e.message || 'Error de conexión');
+                    }
+                }}
+            ]
+        });
+    };
+
+    // Inicialización principal
+    cargarProfesionalesFiltro().then(() => {
+        inicializarCalendario();
+    });
 });
 JS;
 

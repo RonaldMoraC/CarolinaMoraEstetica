@@ -4,34 +4,27 @@ namespace App\Infrastructure\Booking\Http;
 
 use App\Application\Booking\CreateBooking\CreateAppointmentDTO;
 use App\Application\Booking\CreateBooking\CreateAppointmentUseCase;
+use App\Infrastructure\Shared\Errors\Exceptions\ConflictException;
 use App\Infrastructure\Shared\Helpers\ResponseHelper;
 
 /**
- * CreateAppointmentController â¬ Controlador HTTP
+ * CreateAppointmentController — Controlador HTTP
  *
  * POST /api/v1/booking/appointments
  *
- * Permite a un cliente crear una nueva cita seleccionando servicio,
- * profesional, sucursal, fecha y hora.
- *
- * Body JSON esperado:
- *   {
- *     "service_id": 1,
- *     "professional_profile_id": 2,
- *     "branch_id": 1,
- *     "scheduled_date": "2026-07-15",
- *     "scheduled_time": "10:00",
- *     "promotion_id": null,
- *     "notes": null
- *   }
+ * Permite a un cliente (PWA) o al personal administrativo / recepción
+ * crear una nueva cita seleccionando cliente, servicio, profesional,
+ * sucursal, fecha y hora.
  *
  * Cumple:
- *  - Skill 1  â  strict_types, inyección por constructor
- *  - Skill 4  â  Errores via ResponseHelper (RFC 7807 compatible)
- *  - Skill 10 â  Casteo explícito defensivo en la periferia
+ *  - Skill 1  — strict_types, inyección por constructor
+ *  - Skill 4  — Errores estructurados
+ *  - Skill 10 — Casteo explícito defensivo en la periferia
  */
 final class CreateAppointmentController
 {
+    private const STAFF_ROLES = ['SUPER_ADMIN', 'MANAGER', 'RECEPCIONIST', 'ADMIN'];
+
     private CreateAppointmentUseCase $createUseCase;
 
     public function __construct(CreateAppointmentUseCase $createUseCase)
@@ -55,11 +48,11 @@ final class CreateAppointmentController
                 message: 'No se pudo identificar al usuario autenticado.',
                 data: []
             );
+            return;
         }
 
-        // Leer JSON body
         $rawBody = file_get_contents('php://input');
-        $body = json_decode($rawBody, true);
+        $body = json_decode((string) $rawBody, true);
 
         if ($body === null || !is_array($body)) {
             ResponseHelper::json(
@@ -68,22 +61,47 @@ final class CreateAppointmentController
                 message: 'El body de la petición debe ser un JSON válido.',
                 data: []
             );
+            return;
         }
 
-        // Skill 10 â¬ Casteo explícito defensivo
+        // Skill 10 — Casteo explícito defensivo
         $serviceId = (int) ($body['service_id'] ?? 0);
         $professionalProfileId = (int) ($body['professional_profile_id'] ?? 0);
         $branchId = (int) ($body['branch_id'] ?? 1);
-        $scheduledDate = (string) ($body['scheduled_date'] ?? '');
-        $scheduledTime = (string) ($body['scheduled_time'] ?? '');
-        $promotionId = isset($body['promotion_id']) && $body['promotion_id'] !== null
+        $scheduledDate = trim((string) ($body['scheduled_date'] ?? ''));
+        $scheduledTime = trim((string) ($body['scheduled_time'] ?? ''));
+        $promotionId = isset($body['promotion_id']) && $body['promotion_id'] !== null && $body['promotion_id'] !== ''
             ? (int) $body['promotion_id']
             : null;
-        $notes = isset($body['notes']) && $body['notes'] !== null
-            ? (string) $body['notes']
+        $notes = isset($body['notes']) && trim((string) $body['notes']) !== ''
+            ? trim((string) $body['notes'])
             : null;
 
-        $clientProfileId = (int) $authUser['user_id'];
+        $authUserId = (int) $authUser['user_id'];
+        $role = strtoupper(trim((string) ($authUser['role'] ?? $authUser['role_code'] ?? 'CLIENT')));
+        $isStaff = in_array($role, self::STAFF_ROLES, true);
+
+        if ($isStaff) {
+            $clientProfileId = (int) ($body['client_profile_id'] ?? 0);
+            if ($clientProfileId <= 0) {
+                ResponseHelper::json(
+                    statusCode: 422,
+                    success: false,
+                    message: 'Debes seleccionar un cliente válido para agendar la cita.',
+                    data: []
+                );
+                return;
+            }
+            $initialStatus = strtoupper(trim((string) ($body['appointment_status'] ?? 'CONFIRMED')));
+            $agreedPrice = isset($body['agreed_price']) && $body['agreed_price'] !== '' && $body['agreed_price'] !== null
+                ? (float) $body['agreed_price']
+                : null;
+        } else {
+            // Seguridad: un cliente solo puede agendar para sí mismo, con precio oficial y estado PENDING
+            $clientProfileId = $authUserId;
+            $initialStatus = 'PENDING';
+            $agreedPrice = null;
+        }
 
         try {
             $dto = new CreateAppointmentDTO(
@@ -94,7 +112,10 @@ final class CreateAppointmentController
                 scheduledDate: $scheduledDate,
                 scheduledTime: $scheduledTime,
                 promotionId: $promotionId,
-                notes: $notes
+                notes: $notes,
+                initialStatus: $initialStatus,
+                agreedPrice: $agreedPrice,
+                actorId: $authUserId
             );
 
             $result = $this->createUseCase->execute($dto);
@@ -104,6 +125,13 @@ final class CreateAppointmentController
                 success: true,
                 message: 'Cita creada exitosamente.',
                 data: $result
+            );
+        } catch (ConflictException $e) {
+            ResponseHelper::json(
+                statusCode: 409,
+                success: false,
+                message: $e->getMessage(),
+                data: []
             );
         } catch (\InvalidArgumentException $e) {
             ResponseHelper::json(

@@ -74,37 +74,131 @@ class CreateAppointmentUseCase
             $dto->scheduledTime
         );
 
+        if ($dto->clientProfileId <= 0) {
+            throw new DomainException('Debes seleccionar un cliente válido para registrar la cita.');
+        }
+
+        $allowedStatuses = ['PENDING', 'CONFIRMED'];
+        $initialStatus = strtoupper(trim($dto->initialStatus));
+        if (!in_array($initialStatus, $allowedStatuses, true)) {
+            throw new DomainException('El estado inicial de la cita debe ser PENDING o CONFIRMED.');
+        }
+
         $tz = new DateTimeZone(BusinessHoursPolicy::TIMEZONE);
         $scheduledTs = new DateTimeImmutable($dto->scheduledDate . ' ' . $dto->scheduledTime, $tz);
 
         // Validar política de horarios y días no laborables (MEDIO-05)
         if (!$this->businessHoursPolicy->isWorkingDay($scheduledTs)) {
             $reason = $this->businessHoursPolicy->getClosureReason($scheduledTs) ?? 'Día no laborable';
-            throw new DomainException("No es posible agendar citas en esta fecha ({$reason}). La estética atiende de Lunes a Sábado de 08:00 a 18:00.");
+            throw new DomainException("No es posible agendar citas en esta fecha ({$reason}). La estética atiende de Lunes a Sábado.");
         }
 
         // Determinar el día de la semana (0 = Domingo, 1 = Lunes, ..., 6 = Sábado)
         $dayOfWeek = (int) $scheduledTs->format('w');
 
-        // 2. Obtener servicio para precio y duración
+        // 2. Verificar existencia de cliente, servicio y profesional
+        $stmtCheckClient = $this->pdo->prepare("SELECT user_id FROM user WHERE user_id = :cid LIMIT 1");
+        $stmtCheckClient->bindValue(':cid', $dto->clientProfileId, PDO::PARAM_INT);
+        $stmtCheckClient->execute();
+        if ($stmtCheckClient->fetchColumn() === false) {
+            throw new DomainException("Cliente #{$dto->clientProfileId} no encontrado.");
+        }
+
+        // Asegurar integridad referencial en client_profile (FK appointment -> client_profile)
+        $stmtEnsureClientProfile = $this->pdo->prepare(
+            "INSERT INTO client_profile (client_profile_id, birth_date)
+             VALUES (:cid, '1990-01-01')
+             ON DUPLICATE KEY UPDATE client_profile_id = client_profile_id"
+        );
+        $stmtEnsureClientProfile->bindValue(':cid', $dto->clientProfileId, PDO::PARAM_INT);
+        $stmtEnsureClientProfile->execute();
+
+        $profProfile = $this->staffingRepo->findProfessionalProfileById($dto->professionalProfileId);
+        if ($profProfile === null || strtoupper((string) ($profProfile['operational_status'] ?? '')) !== 'ACTIVE') {
+            throw new DomainException("El profesional seleccionado no existe o no se encuentra activo.");
+        }
+
+        // Obtener servicio para precio y duración
         $service = $this->serviceRepo->findById($dto->serviceId);
         if ($service === null) {
             throw new DomainException("Servicio #{$dto->serviceId} no encontrado.");
         }
+        if (isset($service['is_active']) && (int) $service['is_active'] === 0) {
+            throw new DomainException("El servicio seleccionado no se encuentra activo.");
+        }
+
+        // Verificar habilitación técnica (professional_service) si el servicio tiene profesionales asignados
+        $enabledPros = $this->staffingRepo->findProfessionalsByService($dto->serviceId);
+        if (!empty($enabledPros)) {
+            $isEnabled = false;
+            foreach ($enabledPros as $ep) {
+                if ((int) ($ep['professional_profile_id'] ?? 0) === $dto->professionalProfileId) {
+                    $isEnabled = true;
+                    break;
+                }
+            }
+            if (!$isEnabled) {
+                throw new DomainException("El profesional seleccionado no está habilitado para realizar este servicio.");
+            }
+        }
 
         $basePrice = (float) ($service['base_price'] ?? 0);
+        $finalPrice = $basePrice;
+        if ($dto->agreedPrice !== null) {
+            if ($dto->agreedPrice < 0 || $dto->agreedPrice > 50000000) {
+                throw new DomainException("El precio acordado debe ser un valor válido mayor o igual a 0.");
+            }
+            $finalPrice = round($dto->agreedPrice, 2);
+        }
+
         $durationMinutes = (int) ($service['duration_minutes'] ?? 60);
+        if ($durationMinutes <= 0) {
+            $durationMinutes = 60;
+        }
 
         $estimatedEndTs = $scheduledTs->modify("+{$durationMinutes} minutes");
 
-        // Validar que el intervalo esté dentro del horario de atención de la estética
-        if (!$this->businessHoursPolicy->isWithinWorkingHours($scheduledTs, $estimatedEndTs)) {
-            throw new DomainException("El horario solicitado está fuera de la jornada de atención de la estética (08:00 a 18:00).");
-        }
+        // Validar contra la malla horaria real del profesional (o política estándar si no tiene malla personalizada)
+        $profSchedules = $this->staffingRepo->findSchedulesByProfessional($dto->professionalProfileId, $dto->branchId);
+        if (!empty($profSchedules)) {
+            $daySchedule = null;
+            foreach ($profSchedules as $sch) {
+                if ($sch->getDayOfWeek() === $dayOfWeek) {
+                    $daySchedule = $sch;
+                    break;
+                }
+            }
+            if ($daySchedule === null) {
+                throw new DomainException("El profesional seleccionado no labora en la fecha indicada.");
+            }
 
-        // Validar que no se solape con el receso de almuerzo
-        if ($this->businessHoursPolicy->overlapsWithLunch($scheduledTs, $estimatedEndTs)) {
-            throw new DomainException("El horario solicitado coincide con el receso de almuerzo del personal (13:00 a 14:00).");
+            $dayStr = $scheduledTs->format('Y-m-d');
+            $workStart = new DateTimeImmutable($dayStr . ' ' . $daySchedule->getStartTime(), $tz);
+            $workEnd   = new DateTimeImmutable($dayStr . ' ' . $daySchedule->getEndTime(), $tz);
+
+            if ($scheduledTs < $workStart || $estimatedEndTs > $workEnd) {
+                throw new DomainException(
+                    "El horario solicitado excede la jornada laboral del profesional (" .
+                    substr($daySchedule->getStartTime(), 0, 5) . " a " . substr($daySchedule->getEndTime(), 0, 5) . ")."
+                );
+            }
+
+            if ($daySchedule->getLunchStartTime() !== null && $daySchedule->getLunchEndTime() !== null) {
+                $lunchStart = new DateTimeImmutable($dayStr . ' ' . $daySchedule->getLunchStartTime(), $tz);
+                $lunchEnd   = new DateTimeImmutable($dayStr . ' ' . $daySchedule->getLunchEndTime(), $tz);
+                if ($scheduledTs < $lunchEnd && $estimatedEndTs > $lunchStart) {
+                    throw new DomainException("El horario solicitado coincide con el receso de almuerzo del profesional.");
+                }
+            }
+        } else {
+            // Política estándar de la estética (Lunes a Sábado 08:00-18:00, almuerzo 13:00-14:00)
+            if (!$this->businessHoursPolicy->isWithinWorkingHours($scheduledTs, $estimatedEndTs)) {
+                throw new DomainException("El horario solicitado está fuera de la jornada de atención de la estética (08:00 a 18:00).");
+            }
+
+            if ($this->businessHoursPolicy->overlapsWithLunch($scheduledTs, $estimatedEndTs)) {
+                throw new DomainException("El horario solicitado coincide con el receso de almuerzo del personal (13:00 a 14:00).");
+            }
         }
 
         // 3. Iniciar Transacción y Bloqueo Pesimista (Skill 2)
@@ -156,10 +250,10 @@ class CreateAppointmentUseCase
                 scheduledTimestamp: $scheduledTs,
                 estimatedEndTimestamp: $estimatedEndTs,
                 totalPrice: $basePrice,
-                finalPrice: $basePrice,
+                finalPrice: $finalPrice,
                 promotionId: $dto->promotionId,
                 notes: $dto->notes,
-                appointmentStatus: 'PENDING'
+                appointmentStatus: $initialStatus
             );
 
             // 5. Persistir
@@ -169,15 +263,18 @@ class CreateAppointmentUseCase
 
             // 6. Auditoría
             $this->auditService->recordCreation(
-                actorId: $dto->clientProfileId,
+                actorId: $dto->actorId ?? $dto->clientProfileId,
                 action: 'APPOINTMENT_CREATED',
                 entityType: 'appointment',
                 entityId: $appointmentId,
                 newValues: [
-                    'appointment_id' => $appointmentId,
-                    'service_id' => $dto->serviceId,
-                    'scheduled_timestamp' => $scheduledTs->format('Y-m-d H:i:s'),
-                    'status' => 'PENDING'
+                    'appointment_id'          => $appointmentId,
+                    'client_profile_id'       => $dto->clientProfileId,
+                    'professional_profile_id' => $dto->professionalProfileId,
+                    'service_id'              => $dto->serviceId,
+                    'scheduled_timestamp'     => $scheduledTs->format('Y-m-d H:i:s'),
+                    'final_price'             => $finalPrice,
+                    'status'                  => $initialStatus
                 ]
             );
 
@@ -262,9 +359,9 @@ class CreateAppointmentUseCase
                 'duration_minutes'        => (int) ($service['duration_minutes'] ?? 30),
                 'fecha_formateada'        => $scheduledTs->format('d \d\e F \d\e Y'),
                 'branch_name'             => $branchName,
-                'status'                  => 'PENDING',
+                'status'                  => $initialStatus,
                 'total_price'             => $basePrice,
-                'final_price'             => $basePrice,
+                'final_price'             => $finalPrice,
                 'notification_enqueued'   => $notificationEnqueued,
                 'whatsapp_direct_url'     => $whatsappDirectUrl
             ];

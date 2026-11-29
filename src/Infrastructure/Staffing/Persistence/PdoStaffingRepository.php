@@ -149,10 +149,16 @@ final class PdoStaffingRepository implements StaffingRepositoryInterface
 
     public function findExceptions(int $professionalId, DateTimeImmutable $start, DateTimeImmutable $end): array
     {
-        $sql = "SELECT * FROM schedule_exception
+        $sql = "SELECT exception_id AS schedule_exception_id,
+                       professional_profile_id,
+                       start_timestamp AS start_datetime,
+                       end_timestamp AS end_datetime,
+                       blocking_reason AS reason,
+                       is_full_day_block
+                FROM schedule_exception
                 WHERE professional_profile_id = :prof_id
-                AND start_datetime < :end_date
-                AND end_datetime > :start_date";
+                AND start_timestamp < :end_date
+                AND end_timestamp > :start_date";
 
         $stmt = $this->db->prepare($sql);
         $stmt->bindValue(':prof_id', $professionalId, PDO::PARAM_INT);
@@ -181,10 +187,16 @@ final class PdoStaffingRepository implements StaffingRepositoryInterface
 
     public function getExceptionsInTimeRange(int $professionalId, string $startTimestamp, string $endTimestamp): array
     {
-        $sql = "SELECT * FROM schedule_exception
+        $sql = "SELECT exception_id AS schedule_exception_id,
+                       professional_profile_id,
+                       start_timestamp AS start_datetime,
+                       end_timestamp AS end_datetime,
+                       blocking_reason AS reason,
+                       is_full_day_block
+                FROM schedule_exception
                 WHERE professional_profile_id = :prof_id
-                  AND start_datetime < :end_ts
-                  AND end_datetime > :start_ts";
+                  AND start_timestamp < :end_ts
+                  AND end_timestamp > :start_ts";
         $stmt = $this->db->prepare($sql);
         $stmt->bindValue(':prof_id', $professionalId, PDO::PARAM_INT);
         $stmt->bindValue(':start_ts', $startTimestamp, PDO::PARAM_STR);

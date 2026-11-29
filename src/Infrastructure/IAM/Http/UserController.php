@@ -163,12 +163,13 @@ final class UserController
             $email = trim((string)($input['email'] ?? ''));
             if ($email === '') throw new \InvalidArgumentException('El correo electrónico es obligatorio.');
 
-            $phone     = trim((string)($input['phone'] ?? ''));
-            $roleCode  = (string)($input['role'] ?? 'CLIENT');
-            $isActive  = (int)($input['is_active'] ?? 1);
-            $status    = $isActive ? 'ACTIVE' : 'SUSPENDED';
-            $firstName = trim((string)($input['first_name'] ?? ''));
-            $lastName  = trim((string)($input['last_name'] ?? ''));
+            $phone        = trim((string)($input['phone'] ?? $input['auth_phone'] ?? ''));
+            $roleCode     = (string)($input['role'] ?? 'CLIENT');
+            $isActive     = (int)($input['is_active'] ?? 1);
+            $status       = $isActive ? 'ACTIVE' : 'SUSPENDED';
+            $firstName    = trim((string)($input['first_name'] ?? ''));
+            $lastName     = trim((string)($input['last_name'] ?? ''));
+            $medicalNotes = isset($input['medical_notes_allergies']) ? trim((string)$input['medical_notes_allergies']) : null;
 
             $passwordHash = password_hash($input['password'] ?? 'Temporal123*', PASSWORD_BCRYPT);
 
@@ -191,11 +192,22 @@ final class UserController
                 $stmtProf->execute([$newId]);
             }
 
-            // birth_date es NOT NULL en el DDL físico
+            // birth_date es NOT NULL en el DDL físico. Guardar notas médicas/alergias en client_profile
             $stmt = $this->pdo->prepare(
-                "INSERT INTO client_profile (client_profile_id, birth_date) VALUES (?, '1990-01-01')"
+                "INSERT INTO client_profile (client_profile_id, birth_date, medical_notes_allergies)
+                 VALUES (?, '1990-01-01', ?)"
             );
-            $stmt->execute([$newId]);
+            $stmt->execute([$newId, $medicalNotes]);
+
+            ResponseHelper::json(200, true, 'Usuario creado exitosamente', [
+                'user_id' => $newId,
+                'first_name' => $firstName,
+                'last_name' => $lastName,
+                'email' => $email,
+                'auth_phone' => $phone,
+                'medical_notes_allergies' => $medicalNotes
+            ]);
+            return;
         }
 
         ResponseHelper::json(200, true, $id ? 'Usuario actualizado correctamente' : 'Usuario creado exitosamente');

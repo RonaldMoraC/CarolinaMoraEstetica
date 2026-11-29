@@ -149,7 +149,8 @@ final class PdoDashboardMetricsRepository implements DashboardMetricsRepositoryI
                     a.appointment_status,
                     CONCAT(u_cli.first_name, ' ', u_cli.last_name) as client_name,
                     s.name as service_name,
-                    CONCAT(u_prof.first_name, ' ', u_prof.last_name) as professional_name
+                    CONCAT(u_prof.first_name, ' ', u_prof.last_name) as professional_name,
+                    DATE_FORMAT(a.scheduled_timestamp, '%H:%i') as time
                 FROM appointment a
                 LEFT JOIN user u_cli ON a.client_profile_id = u_cli.user_id
                 LEFT JOIN professional_profile pp ON a.professional_profile_id = pp.professional_profile_id

@@ -487,8 +487,72 @@ const AdminApp = (() => {
 
             // Verificar autenticación
             this.checkAuth();
+            this.initNavigation();
 
             console.log('[AdminApp] Panel administrativo inicializado');
+        },
+
+        /**
+         * Inicializa la navegación responsiva móvil (Drawer y BottomNav)
+         */
+        initNavigation() {
+            const sidebar = document.getElementById('adminSidebar');
+            const backdrop = document.getElementById('adminBackdrop');
+            const toggleBtn = document.getElementById('btnToggleMobileMenu');
+            const closeBtn = document.getElementById('btnCloseMobileMenu');
+            const bottomMenuBtn = document.getElementById('btnBottomNavMenu');
+
+            const openMenu = (e) => {
+                if (e && e.type === 'click') e.preventDefault();
+                if (!sidebar) return;
+                sidebar.classList.add('admin-sidebar--open');
+                if (backdrop) backdrop.classList.add('admin-backdrop--active');
+                document.body.classList.add('menu-open');
+                if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'true');
+            };
+
+            const closeMenu = (e) => {
+                if (e && e.type === 'click') e.preventDefault();
+                if (!sidebar) return;
+                sidebar.classList.remove('admin-sidebar--open');
+                if (backdrop) backdrop.classList.remove('admin-backdrop--active');
+                document.body.classList.remove('menu-open');
+                if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
+            };
+
+            if (toggleBtn) toggleBtn.addEventListener('click', openMenu);
+            if (bottomMenuBtn) bottomMenuBtn.addEventListener('click', openMenu);
+            if (closeBtn) closeBtn.addEventListener('click', closeMenu);
+            if (backdrop) backdrop.addEventListener('click', closeMenu);
+
+            // Tecla Escape para cerrar
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') closeMenu();
+            });
+
+            // Cerrar menú al hacer clic en un link en pantallas móviles
+            if (sidebar) {
+                sidebar.querySelectorAll('.admin-sidebar__link').forEach(link => {
+                    link.addEventListener('click', () => {
+                        if (window.innerWidth <= 768) closeMenu();
+                    });
+                });
+            }
+
+            // Gesto táctil swipe hacia la izquierda para cerrar drawer
+            let touchStartX = 0;
+            if (sidebar) {
+                sidebar.addEventListener('touchstart', (e) => {
+                    touchStartX = e.changedTouches[0].screenX;
+                }, { passive: true });
+
+                sidebar.addEventListener('touchend', (e) => {
+                    const touchEndX = e.changedTouches[0].screenX;
+                    if (touchStartX - touchEndX > 50) {
+                        closeMenu();
+                    }
+                }, { passive: true });
+            }
         },
 
         checkAuth() {
