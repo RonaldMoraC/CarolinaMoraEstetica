@@ -23,8 +23,18 @@ $staffRoles = ['SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPCIONIST'];
 // Protección: solo accesible si hay sesión válida de staff o desde include interno
 if (!defined('ADMIN_LAYOUT_LOADED')) {
     if (empty($token) || !in_array($userRole, $staffRoles, true)) {
+        $cookieOptions = [
+            'expires'  => time() - 3600,
+            'path'     => '/',
+            'secure'   => isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on',
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ];
+        setcookie('auth_token', '', $cookieOptions);
+        setcookie('user_role', '', $cookieOptions);
+
         // Redirigir al login si no hay sesión válida
-        header('Location: /CarolinaMoraEstetica/login');
+        header('Location: ' . \App\Infrastructure\Shared\Utils\AppPath::url('/login?expired=1'));
         exit;
     }
 }
@@ -64,7 +74,7 @@ $extraJS = $extraJS ?? '';
     <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700&family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 
     <!-- CSS Global del Panel Admin -->
-    <link rel="stylesheet" href="<?= \App\Infrastructure\Shared\Utils\AppPath::url('/assets/css/admin-global.css') ?>">
+    <link rel="stylesheet" href="<?= \App\Infrastructure\Shared\Utils\AppPath::url('/assets/css/admin-global.css') ?>?v=<?= @filemtime(__DIR__ . '/../../assets/css/admin-global.css') ?: '1' ?>">
 
 
     <!-- CSS adicional de la vista -->
@@ -76,14 +86,50 @@ $extraJS = $extraJS ?? '';
 </head>
 <body>
 
+<!-- Backdrop para drawer móvil -->
+<div class="admin-backdrop" id="adminBackdrop" aria-hidden="true"></div>
+
+<!-- Mobile Header / Topbar (Visible solo en pantallas móviles <= 768px) -->
+<header class="admin-mobile-header" id="adminMobileHeader">
+    <button type="button" class="admin-mobile-header__btn" id="btnToggleMobileMenu" aria-label="Abrir menú de navegación" aria-expanded="false">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="3" y1="12" x2="21" y2="12"></line>
+            <line x1="3" y1="6" x2="21" y2="6"></line>
+            <line x1="3" y1="18" x2="21" y2="18"></line>
+        </svg>
+    </button>
+    <div class="admin-mobile-header__brand">
+        <span class="admin-mobile-header__logo-badge">CM</span>
+        <div class="admin-mobile-header__titles">
+            <span class="admin-mobile-header__title">Carolina Mora</span>
+            <span class="admin-mobile-header__sub"><?= htmlspecialchars($modules[$activeModule]['label'] ?? 'Panel', ENT_QUOTES, 'UTF-8') ?></span>
+        </div>
+    </div>
+    <div class="admin-mobile-header__actions">
+        <a href="<?= \App\Infrastructure\Shared\Utils\AppPath::url('/login?logout=1') ?>" class="admin-mobile-header__btn admin-mobile-header__btn--logout" title="Cerrar Sesión" onclick="localStorage.removeItem('auth_token');localStorage.removeItem('user_role');">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
+            </svg>
+        </a>
+    </div>
+</header>
+
 <div class="admin-layout">
     <!-- ============================================================
-         SIDEBAR
+         SIDEBAR (Fijo en Desktop / Drawer Offcanvas en Móvil)
          ============================================================ -->
     <aside class="admin-sidebar" id="adminSidebar">
-        <div class="admin-sidebar__brand">
-            <h2>Backoffice</h2>
-            <small>Carolina Mora Estética</small>
+        <div class="admin-sidebar__header-mobile">
+            <div class="admin-sidebar__brand">
+                <h2>Backoffice</h2>
+                <small>Carolina Mora Estética</small>
+            </div>
+            <button type="button" class="admin-sidebar__close-btn" id="btnCloseMobileMenu" aria-label="Cerrar menú">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+            </button>
         </div>
 
         <nav class="admin-sidebar__nav">
@@ -101,7 +147,7 @@ $extraJS = $extraJS ?? '';
                     </li>
                 <?php endforeach; ?>
                 <li>
-                    <a href="/CarolinaMoraEstetica/login" class="admin-sidebar__link admin-sidebar__link--logout" onclick="localStorage.removeItem('auth_token');localStorage.removeItem('user_role');">
+                    <a href="<?= \App\Infrastructure\Shared\Utils\AppPath::url('/login?logout=1') ?>" class="admin-sidebar__link admin-sidebar__link--logout" onclick="localStorage.removeItem('auth_token');localStorage.removeItem('user_role');">
                         <svg style="width:18px;height:18px;flex-shrink:0;" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
                         </svg>
@@ -111,6 +157,9 @@ $extraJS = $extraJS ?? '';
             </ul>
         </nav>
 
+        <div class="admin-sidebar__footer">
+            <span>Rol: <?= htmlspecialchars($userRole ?: 'Staff', ENT_QUOTES, 'UTF-8') ?></span>
+        </div>
     </aside>
 
     <!-- ============================================================
@@ -141,10 +190,90 @@ $extraJS = $extraJS ?? '';
 </div>
 
 <!-- ============================================================
+     BOTTOM NAV (Navegación Móvil Rápida con el Pulgar)
+     ============================================================ -->
+<nav class="admin-bottom-nav" id="adminBottomNav" aria-label="Navegación móvil rápida">
+    <a href="<?= $modules['dashboard']['url'] ?>" class="admin-bottom-nav__item <?= ($activeModule === 'dashboard') ? 'admin-bottom-nav__item--active' : '' ?>">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
+        </svg>
+        <span>Inicio</span>
+    </a>
+    <a href="<?= $modules['recepcion']['url'] ?>" class="admin-bottom-nav__item <?= ($activeModule === 'recepcion') ? 'admin-bottom-nav__item--active' : '' ?>">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
+        </svg>
+        <span>Recepción</span>
+    </a>
+    <a href="<?= $modules['calendario']['url'] ?>" class="admin-bottom-nav__item <?= ($activeModule === 'calendario') ? 'admin-bottom-nav__item--active' : '' ?>">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+            <line x1="16" y1="2" x2="16" y2="6"/>
+            <line x1="8" y1="2" x2="8" y2="6"/>
+            <line x1="3" y1="10" x2="21" y2="10"/>
+        </svg>
+        <span>Agenda</span>
+    </a>
+    <a href="<?= $modules['servicios']['url'] ?>" class="admin-bottom-nav__item <?= ($activeModule === 'servicios') ? 'admin-bottom-nav__item--active' : '' ?>">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.675.338a2 2 0 00-.894 2.605l.338.675a2 2 0 002.605.894l.675-.338a6 6 0 003.86-.517l2.387-.477a2 2 0 001.022-.547l.338-.675a2 2 0 00-.894-2.605l-.338-.675z"/>
+        </svg>
+        <span>Servicios</span>
+    </a>
+    <button type="button" class="admin-bottom-nav__item admin-bottom-nav__item--menu" id="btnBottomNavMenu" aria-label="Abrir todas las opciones del menú">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="4" y1="6" x2="20" y2="6"/>
+            <line x1="4" y1="12" x2="20" y2="12"/>
+            <line x1="4" y1="18" x2="20" y2="18"/>
+        </svg>
+        <span>Menú</span>
+    </button>
+</nav>
+
+<!-- ============================================================
      SCRIPTS
      ============================================================ -->
+<!-- Controlador inmediato para drawer de navegación móvil -->
+<script>
+(function() {
+    function setupNav() {
+        var sidebar = document.getElementById('adminSidebar');
+        var backdrop = document.getElementById('adminBackdrop');
+        var toggleBtn = document.getElementById('btnToggleMobileMenu');
+        var closeBtn = document.getElementById('btnCloseMobileMenu');
+        var bottomMenuBtn = document.getElementById('btnBottomNavMenu');
+
+        function openNav(e) {
+            if (e) e.preventDefault();
+            if (sidebar) sidebar.classList.add('admin-sidebar--open');
+            if (backdrop) backdrop.classList.add('admin-backdrop--active');
+            document.body.classList.add('menu-open');
+            if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'true');
+        }
+
+        function closeNav(e) {
+            if (e && e.type === 'click') e.preventDefault();
+            if (sidebar) sidebar.classList.remove('admin-sidebar--open');
+            if (backdrop) backdrop.classList.remove('admin-backdrop--active');
+            document.body.classList.remove('menu-open');
+            if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
+        }
+
+        if (toggleBtn) toggleBtn.onclick = openNav;
+        if (bottomMenuBtn) bottomMenuBtn.onclick = openNav;
+        if (closeBtn) closeBtn.onclick = closeNav;
+        if (backdrop) backdrop.onclick = closeNav;
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', setupNav);
+    } else {
+        setupNav();
+    }
+})();
+</script>
+
 <!-- JS Modular del Panel Admin (ApiClient, Store, Alerts, Modal) -->
-<script src="<?= \App\Infrastructure\Shared\Utils\AppPath::url('/assets/js/admin-app.js') ?>"></script>
+<script src="<?= \App\Infrastructure\Shared\Utils\AppPath::url('/assets/js/admin-app.js') ?>?v=<?= @filemtime(__DIR__ . '/../../assets/js/admin-app.js') ?: '1' ?>"></script>
 
 <!-- JS adicional de la vista -->
 <?php if (!empty($extraJS)): ?>

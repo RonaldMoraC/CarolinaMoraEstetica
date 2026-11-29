@@ -18,9 +18,29 @@ $pageSubtitle = 'Configure dinámicamente los escalafones de clientes frecuentes
 $activeModule = 'fidelidad';
 
 $extraCSS = <<<CSS
+.loyalty-metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 16px;
+    margin-bottom: 24px;
+}
+.loyalty-actions-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+.loyalty-actions-btns {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
 .loyalty-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
     gap: 20px;
     margin-top: 16px;
 }
@@ -107,17 +127,20 @@ $extraCSS = <<<CSS
 .modal-overlay {
     position: fixed;
     inset: 0;
+    padding: 16px;
     background: rgba(0, 0, 0, 0.5);
-    display: flex;
+    display: none;
     align-items: center;
     justify-content: center;
     z-index: 1000;
     backdrop-filter: blur(4px);
     opacity: 0;
     pointer-events: none;
+    animation: none;
     transition: opacity 0.2s ease-in-out;
 }
 .modal-overlay.active {
+    display: flex;
     opacity: 1;
     pointer-events: auto;
 }
@@ -125,14 +148,56 @@ $extraCSS = <<<CSS
     background: var(--color-surface, #ffffff);
     width: 100%;
     max-width: 540px;
+    max-height: 90vh;
+    overflow-y: auto;
     border-radius: var(--radius-lg, 16px);
     box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2);
-    overflow: hidden;
     transform: scale(0.95);
     transition: transform 0.2s ease-in-out;
 }
 .modal-overlay.active .modal-content {
     transform: scale(1);
+}
+.loyalty-modal-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 16px;
+}
+@media (max-width: 768px) {
+    .loyalty-metrics-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+        margin-bottom: 16px;
+    }
+    .loyalty-grid {
+        grid-template-columns: 1fr;
+        gap: 14px;
+    }
+    .tier-card {
+        padding: 16px;
+    }
+    .loyalty-actions-bar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .loyalty-actions-btns {
+        width: 100%;
+    }
+    .loyalty-actions-btns .btn {
+        flex: 1;
+        justify-content: center;
+        min-height: 40px;
+    }
+}
+@media (max-width: 480px) {
+    .loyalty-metrics-grid {
+        grid-template-columns: 1fr;
+    }
+    .loyalty-modal-row {
+        grid-template-columns: 1fr;
+        gap: 12px;
+    }
 }
 CSS;
 
@@ -144,7 +209,7 @@ ob_start();
 
 <div class="loyalty-admin-container">
     <!-- Métricas generales -->
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:16px; margin-bottom:24px;">
+    <div class="loyalty-metrics-grid">
         <div class="card" style="padding:16px; margin:0;">
             <span style="font-size:0.8rem; color:var(--color-text-muted,#6b7280);">ESCALAFONES ACTIVOS</span>
             <div id="statTotalTiers" style="font-size:1.75rem; font-weight:700; color:var(--color-primary,#6b21a8);">4</div>
@@ -168,19 +233,26 @@ ob_start();
     </div>
 
     <!-- Barra de acciones -->
-    <div class="d-flex justify-between align-center" style="margin-bottom:16px;">
+    <div class="loyalty-actions-bar">
         <div>
             <h3 class="card__title" style="margin:0;border:none;padding:0;">Escalafones de Clientes Frecuentes</h3>
             <p style="margin:4px 0 0 0; color:var(--color-text-muted,#6b7280); font-size:0.9rem;">
                 Los clientes ascienden automáticamente a medida que sus citas son marcadas como <strong>COMPLETADAS</strong>.
             </p>
         </div>
-        <button id="btnRefreshTiers" class="btn btn--secondary" style="display:inline-flex; align-items:center; gap:8px;">
-            <svg style="width:16px;height:16px;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
-            </svg>
-            Refrescar
-        </button>
+        <div class="loyalty-actions-btns">
+            <?php if ($isAdmin): ?>
+            <button id="btnNewTier" type="button" class="btn btn--primary" style="display:inline-flex; align-items:center; gap:6px;">
+                <span>+ Nuevo Escalafón</span>
+            </button>
+            <?php endif; ?>
+            <button id="btnRefreshTiers" type="button" class="btn btn--secondary" style="display:inline-flex; align-items:center; gap:8px;">
+                <svg style="width:16px;height:16px;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                </svg>
+                Refrescar
+            </button>
+        </div>
     </div>
 
     <!-- Grid de Tiers -->
@@ -209,11 +281,17 @@ ob_start();
                 </div>
                 <div>
                     <label class="form-label" for="editName" style="font-size:0.8rem; font-weight:600;">Nombre del Nivel</label>
-                    <input type="text" id="editName" name="name" class="form-control" required placeholder="Ej. Nivel Oro">
+                    <input type="text" id="editName" name="name" class="form-control" required maxlength="100" placeholder="Ej. Nivel Platino">
                 </div>
             </div>
 
-            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:16px; margin-bottom:16px;">
+            <div style="margin-bottom:16px;" id="groupTierCode">
+                <label class="form-label" for="editCode" style="font-size:0.8rem; font-weight:600;">Código Único</label>
+                <input type="text" id="editCode" name="code" class="form-control" maxlength="50" placeholder="Ej. PLATINO (se genera automáticamente si se deja vacío)">
+                <small style="color:#6b7280; font-size:0.75rem;">Identificador interno en mayúsculas (letras, números y guion bajo).</small>
+            </div>
+
+            <div class="loyalty-modal-row">
                 <div>
                     <label class="form-label" for="editMinVisits" style="font-size:0.8rem; font-weight:600;">Visitas Mínimas Requeridas</label>
                     <input type="number" id="editMinVisits" name="min_visits" class="form-control" min="0" max="500" required>
@@ -255,7 +333,7 @@ ob_start();
 <?php
 $pageContent = ob_get_clean();
 
-$extraJS = <<<JS
+$extraJS = <<<'JS'
 document.addEventListener('DOMContentLoaded', () => {
     let tiersData = [];
     const grid = document.getElementById('loyaltyTiersGrid');
@@ -265,7 +343,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Helper de Cookies para token JWT
     function getCookie(name) {
-        const matches = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/([\.$?*|{}\(\)\[\]\\\/\+^])/g, '\\\\$1') + '=([^;]*)'));
+        const matches = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/([\.$?*|{}\(\)\[\]\\\/\+^])/g, '\\$1') + '=([^;]*)'));
         return matches ? decodeURIComponent(matches[1]) : null;
     }
 
@@ -307,7 +385,7 @@ document.addEventListener('DOMContentLoaded', () => {
             console.error('Error al cargar tiers:', error);
             grid.innerHTML = `
                 <div style="grid-column: 1 / -1; background:#fee2e2; color:#991b1b; padding:20px; border-radius:8px; text-align:center;">
-                    <p style="margin:0; font-weight:600;">Error: \${escapeHtml(error.message)}</p>
+                    <p style="margin:0; font-weight:600;">Error: ${escapeHtml(error.message)}</p>
                     <button id="btnRetryLoad" class="btn btn--secondary mt-2" style="margin-top:10px;">Reintentar</button>
                 </div>
             `;
@@ -335,7 +413,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
                     </svg>
-                    <span>\${escapeHtml(b)}</span>
+                    <span>${escapeHtml(b)}</span>
                 </li>
             `).join('');
 
@@ -346,29 +424,29 @@ document.addEventListener('DOMContentLoaded', () => {
                 <div class="tier-card">
                     <div>
                         <div class="tier-card__header">
-                            <span class="tier-card__icon">\${escapeHtml(tier.icon || '🥉')}</span>
-                            <span class="tier-card__badge" style="\${badgeBg}">\${statusText}</span>
+                            <span class="tier-card__icon">${escapeHtml(tier.icon || '🥉')}</span>
+                            <span class="tier-card__badge" style="${badgeBg}">${statusText}</span>
                         </div>
-                        <h4 style="margin:0 0 4px 0; font-size:1.2rem; font-weight:700;">\${escapeHtml(tier.name)}</h4>
-                        <span style="font-size:0.75rem; color:#9ca3af; text-transform:uppercase; font-weight:600; letter-spacing:0.05em;">Código: \${escapeHtml(tier.code)}</span>
+                        <h4 style="margin:0 0 4px 0; font-size:1.2rem; font-weight:700;">${escapeHtml(tier.name)}</h4>
+                        <span style="font-size:0.75rem; color:#9ca3af; text-transform:uppercase; font-weight:600; letter-spacing:0.05em;">Código: ${escapeHtml(tier.code)}</span>
 
                         <div class="tier-card__stats" style="margin-top:16px;">
                             <div class="tier-card__stat-item">
                                 <span class="tier-card__stat-label">Visitas Mínimas</span>
-                                <span class="tier-card__stat-value">\${tier.min_visits}</span>
+                                <span class="tier-card__stat-value">${tier.min_visits}</span>
                             </div>
                             <div class="tier-card__stat-item">
                                 <span class="tier-card__stat-label">Descuento</span>
-                                <span class="tier-card__stat-value" style="color:var(--color-primary,#6b21a8);">\${tier.discount_percentage}%</span>
+                                <span class="tier-card__stat-value" style="color:var(--color-primary,#6b21a8);">${tier.discount_percentage}%</span>
                             </div>
                         </div>
 
                         <ul class="tier-card__benefits">
-                            \${benefitsList || '<li style="color:#9ca3af; font-size:0.8rem;">Sin beneficios definidos.</li>'}
+                            ${benefitsList || '<li style="color:#9ca3af; font-size:0.8rem;">Sin beneficios definidos.</li>'}
                         </ul>
                     </div>
 
-                    <button class="btn btn--secondary btn--block btn-edit-tier" data-tier-id="\${tier.tier_id}" style="margin-top:auto;">
+                    <button class="btn btn--secondary btn--block btn-edit-tier" data-tier-id="${tier.tier_id}" style="margin-top:auto;">
                         <svg style="width:14px;height:14px;display:inline-block;margin-right:6px;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path>
                         </svg>
@@ -387,18 +465,40 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    function openCreateModal() {
+        form.reset();
+        document.getElementById('modalTierTitle').textContent = 'Nuevo Escalafón';
+        document.getElementById('editTierId').value = '';
+        document.getElementById('editIcon').value = '⭐';
+        document.getElementById('editName').value = '';
+        const codeInput = document.getElementById('editCode');
+        codeInput.value = '';
+        codeInput.disabled = false;
+        document.getElementById('editMinVisits').value = '0';
+        document.getElementById('editDiscount').value = '0';
+        document.getElementById('editBenefits').value = '';
+        document.getElementById('editIsActive').checked = true;
+        document.getElementById('btnSaveTier').textContent = 'Crear Escalafón';
+
+        modal.classList.add('active');
+    }
+
     function openEditModal(tierId) {
         const tier = tiersData.find(t => t.tier_id === tierId);
         if (!tier) return;
 
-        document.getElementById('modalTierTitle').textContent = `Editar Escalafón: \${tier.name}`;
+        document.getElementById('modalTierTitle').textContent = `Editar Escalafón: ${tier.name}`;
         document.getElementById('editTierId').value = tier.tier_id;
         document.getElementById('editIcon').value = tier.icon || '🥉';
         document.getElementById('editName').value = tier.name;
+        const codeInput = document.getElementById('editCode');
+        codeInput.value = tier.code || '';
+        codeInput.disabled = true;
         document.getElementById('editMinVisits').value = tier.min_visits;
         document.getElementById('editDiscount').value = tier.discount_percentage;
-        document.getElementById('editBenefits').value = (tier.benefits || []).join('\\n');
+        document.getElementById('editBenefits').value = (tier.benefits || []).join('\n');
         document.getElementById('editIsActive').checked = !!tier.is_active;
+        document.getElementById('btnSaveTier').textContent = 'Guardar Cambios';
 
         modal.classList.add('active');
     }
@@ -408,43 +508,59 @@ document.addEventListener('DOMContentLoaded', () => {
         form.reset();
     }
 
+    document.getElementById('btnNewTier')?.addEventListener('click', openCreateModal);
     document.getElementById('btnCloseModal')?.addEventListener('click', closeModal);
     document.getElementById('btnCancelEdit')?.addEventListener('click', closeModal);
     modal.addEventListener('click', (e) => {
         if (e.target === modal) closeModal();
     });
 
-    // Guardar cambios via PUT
+    // Guardar cambios via POST (crear) o PUT (editar)
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
 
-        const tierId = parseInt(document.getElementById('editTierId').value, 10);
-        if (!tierId) return;
+        const rawTierId = document.getElementById('editTierId').value.trim();
+        const tierId = rawTierId ? parseInt(rawTierId, 10) : 0;
+        const isCreating = tierId <= 0;
 
         const rawBenefits = document.getElementById('editBenefits').value;
-        const benefitsArray = rawBenefits.split('\\n').map(s => s.trim()).filter(s => s !== '');
+        const benefitsArray = rawBenefits.split('\n').map(s => s.trim()).filter(s => s !== '');
 
         const payload = {
             name: document.getElementById('editName').value.trim(),
-            icon: document.getElementById('editIcon').value.trim() || '🥉',
+            icon: document.getElementById('editIcon').value.trim() || '⭐',
             min_visits: parseInt(document.getElementById('editMinVisits').value, 10) || 0,
             discount_percentage: parseInt(document.getElementById('editDiscount').value, 10) || 0,
             benefits: benefitsArray,
             is_active: document.getElementById('editIsActive').checked ? 1 : 0
         };
 
+        if (isCreating) {
+            const rawCode = document.getElementById('editCode').value.trim();
+            if (rawCode) {
+                payload.code = rawCode.toUpperCase();
+            }
+        }
+
         const btnSave = document.getElementById('btnSaveTier');
         const originalText = btnSave.textContent;
         btnSave.disabled = true;
-        btnSave.textContent = 'Guardando...';
+        btnSave.textContent = isCreating ? 'Creando...' : 'Guardando...';
 
         try {
             if (window.adminApi) {
-                await window.adminApi.put(`/admin/loyalty/tiers/\${tierId}`, payload);
+                if (isCreating) {
+                    await window.adminApi.post('/admin/loyalty/tiers', payload);
+                } else {
+                    await window.adminApi.put(`/admin/loyalty/tiers/${tierId}`, payload);
+                }
             } else {
                 const apiBase = window.location.pathname.substring(0, window.location.pathname.indexOf('/views/admin')) || '/CarolinaMoraEstetica';
-                const res = await fetch(`\${apiBase}/api/v1/admin/loyalty/tiers/\${tierId}`, {
-                    method: 'PUT',
+                const endpoint = isCreating
+                    ? `${apiBase}/api/v1/admin/loyalty/tiers`
+                    : `${apiBase}/api/v1/admin/loyalty/tiers/${tierId}`;
+                const res = await fetch(endpoint, {
+                    method: isCreating ? 'POST' : 'PUT',
                     headers: {
                         'Content-Type': 'application/json',
                         'Authorization': 'Bearer ' + authToken,
@@ -455,15 +571,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 if (!res.ok) {
                     const err = await res.json().catch(() => ({}));
-                    throw new Error(err.detail || 'Error al actualizar el escalafón.');
+                    throw new Error(err.detail || (isCreating ? 'Error al crear el escalafón.' : 'Error al actualizar el escalafón.'));
                 }
             }
 
             closeModal();
             await fetchTiers();
-            alert('¡Escalafón actualizado con éxito!');
+            if (window.adminAlerts) {
+                window.adminAlerts.success(isCreating ? '¡Escalafón creado con éxito!' : '¡Escalafón actualizado con éxito!');
+            } else {
+                alert(isCreating ? '¡Escalafón creado con éxito!' : '¡Escalafón actualizado con éxito!');
+            }
         } catch (error) {
-            alert('Error: ' + error.message);
+            if (window.adminAlerts) {
+                window.adminAlerts.error(error.message || 'Error al guardar el escalafón.');
+            } else {
+                alert('Error: ' + error.message);
+            }
         } finally {
             btnSave.disabled = false;
             btnSave.textContent = originalText;

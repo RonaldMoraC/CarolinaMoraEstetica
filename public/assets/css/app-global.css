@@ -350,6 +350,21 @@ html, body {
     transition: background-color 300ms ease-in-out, color 200ms ease-in-out;
 }
 
+/* Asegura que los textos no se desborden */
+#loyaltyCardContainer .text-base {
+    font-size: 0.9rem !important; /* Ajuste para pantallas pequeñas */
+}
+
+/* Mejora la visibilidad del botón al abrir teclado */
+#profileForm {
+    padding-bottom: 80px; /* Asegura espacio para scroll bajo el botón */
+}
+
+/* Ajuste de los chips de especialidad */
+#professionalFilters .flex {
+    gap: 0.5rem !important;
+}
+
 /* Dark mode overrides */
 .dark .tab-btn.active {
     background: rgba(255, 255, 255, 0.05);

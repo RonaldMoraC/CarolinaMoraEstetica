@@ -19,6 +19,7 @@ $extraCSS = <<<CSS
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
     background-color: var(--color-bg-card);
     padding: 12px 16px;
     border-radius: var(--radius-md);
@@ -37,6 +38,41 @@ $extraCSS = <<<CSS
 .time-range-group input[type="time"] {
     width: 110px;
 }
+.horarios-panel {
+    min-width: 0;
+}
+.btn-guardar-horarios {
+    min-width: 200px;
+}
+@media (max-width: 768px) {
+    .horarios-panel {
+        width: 100%;
+    }
+    .day-item {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+        padding: 12px;
+    }
+    .time-range-group {
+        width: 100%;
+    }
+    .time-range-group input[type="time"] {
+        flex: 1;
+        width: auto;
+        min-width: 0;
+    }
+    .btn-guardar-horarios {
+        width: 100%;
+        min-width: 0;
+        min-height: 42px;
+    }
+    #modalExcepcion .modal {
+        width: calc(100% - 24px);
+        max-height: 90vh;
+        overflow-y: auto;
+    }
+}
 CSS;
 
 // Contenido
@@ -47,7 +83,7 @@ ob_start();
 
 <div class="layout-split">
     <!-- Selector de profesional -->
-    <section class="card" style="flex: 1;">
+    <section class="card horarios-panel" style="flex: 1;">
         <h3 class="card__title">1. Seleccionar Profesional</h3>
         <div class="form-group">
             <label for="profesionalSelect" class="form-label">Especialista disponible</label>
@@ -69,7 +105,7 @@ ob_start();
     </section>
 
     <!-- Definición de jornada semanal -->
-    <section class="card" style="flex: 2;">
+    <section class="card horarios-panel" style="flex: 2;">
         <h3 class="card__title">3. Definir Jornada Semanal</h3>
         <p class="text-muted mb-4">Marque los días activos y asigne la hora de apertura y cierre.</p>
 
@@ -78,7 +114,7 @@ ob_start();
         </div>
 
         <div class="text-center">
-            <button type="button" class="btn btn--primary" style="min-width: 200px;" id="btnGuardarHorarios" onclick="guardarHorarios(this)">
+            <button type="button" class="btn btn--primary btn-guardar-horarios" id="btnGuardarHorarios" onclick="guardarHorarios(this)">
                 Guardar Horario
             </button>
         </div>
@@ -376,6 +412,8 @@ function initHorarios() {
         excepciones.forEach(function(exc) {
             var li = document.createElement('li');
             li.style.display = 'flex';
+            li.style.flexWrap = 'wrap';
+            li.style.gap = '8px';
             li.style.justifyContent = 'space-between';
             li.style.alignItems = 'center';
             li.style.padding = '8px 12px';

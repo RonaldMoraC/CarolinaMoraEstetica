@@ -41,6 +41,72 @@ $extraCSS = <<<CSS
     display: flex;
     gap: 8px;
 }
+@media (max-width: 768px) {
+    .chart-section {
+        gap: 14px;
+        margin-top: 14px;
+    }
+    .chart-row {
+        grid-template-columns: 1fr auto;
+        gap: 6px 10px;
+        align-items: center;
+    }
+    .chart-row .bar-label {
+        grid-column: 1;
+        font-size: 0.82rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .chart-row .bar-value {
+        grid-column: 2;
+        font-size: 0.82rem;
+        font-weight: 700;
+        text-align: right;
+        white-space: nowrap;
+    }
+    .chart-row .bar-track {
+        grid-column: 1 / -1;
+    }
+    .analytics-card .table-container { border: none; overflow: visible; }
+    .analytics-table, .analytics-table tbody, .analytics-table tr, .analytics-table td { display: block; width: 100%; }
+    .analytics-table thead { display: none; }
+    .analytics-table tbody tr {
+        background: #f8fafc;
+        border: 1px solid var(--color-border, #e2e8f0);
+        border-radius: 10px;
+        padding: 10px 12px;
+        margin-bottom: 10px;
+    }
+    .analytics-table tbody tr:last-child { margin-bottom: 0; }
+    .analytics-table tbody td {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        padding: 5px 0 !important;
+        border-bottom: 1px solid #e2e8f0;
+        white-space: normal !important;
+        text-align: right !important;
+        font-size: 0.84rem !important;
+    }
+    .analytics-table tbody td:last-child { border-bottom: none; }
+    .analytics-table tbody td::before {
+        content: attr(data-label);
+        font-weight: 600;
+        color: var(--color-text-muted, #64748b);
+        font-size: 0.75rem;
+        text-align: left;
+        flex-shrink: 0;
+    }
+    .analytics-table tbody td.analytics-cell-empty {
+        display: block;
+        text-align: center !important;
+        border-bottom: none;
+        padding: 14px 8px !important;
+    }
+    .analytics-table tbody td.analytics-cell-empty::before { display: none; }
+}
 CSS;
 
 ob_start();
@@ -93,10 +159,10 @@ ob_start();
 
 <!-- Top servicios y profesionales -->
 <div class="chart-section" style="margin-top:24px;">
-    <section class="card">
+    <section class="card analytics-card">
         <h3 class="card__title">Top 5 Servicios Más Demandados</h3>
         <div class="table-container">
-            <table class="table table--compact">
+            <table class="table table--compact analytics-table">
                 <thead>
                     <tr>
                         <th>#</th>
@@ -106,16 +172,16 @@ ob_start();
                     </tr>
                 </thead>
                 <tbody id="tablaTopServicios">
-                    <tr><td colspan="4" class="text-center text-muted p-4">Cargando...</td></tr>
+                    <tr><td colspan="4" class="analytics-cell-empty text-center text-muted p-4">Cargando...</td></tr>
                 </tbody>
             </table>
         </div>
     </section>
 
-    <section class="card">
+    <section class="card analytics-card">
         <h3 class="card__title">Rendimiento por Profesional</h3>
         <div class="table-container">
-            <table class="table table--compact">
+            <table class="table table--compact analytics-table">
                 <thead>
                     <tr>
                         <th>Profesional</th>
@@ -125,7 +191,7 @@ ob_start();
                     </tr>
                 </thead>
                 <tbody id="tablaProfesionales">
-                    <tr><td colspan="4" class="text-center text-muted p-4">Cargando...</td></tr>
+                    <tr><td colspan="4" class="analytics-cell-empty text-center text-muted p-4">Cargando...</td></tr>
                 </tbody>
             </table>
         </div>
@@ -240,10 +306,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const tbody = document.getElementById('tablaTopServicios');
         tbody.innerHTML = data.map((s, i) => `
             <tr>
-                <td class="fw-bold">${i + 1}</td>
-                <td>${escapeHtml(s.nombre)}</td>
-                <td style="text-align:right;">${s.citas}</td>
-                <td style="text-align:right;" class="text-success fw-bold">${new Intl.NumberFormat('es-CO', {style: 'currency', currency: 'COP', minimumFractionDigits: 0}).format(s.ingreso)}</td>
+                <td data-label="Posición" class="fw-bold">#${i + 1}</td>
+                <td data-label="Servicio">${escapeHtml(s.nombre)}</td>
+                <td data-label="Citas" style="text-align:right;">${s.citas}</td>
+                <td data-label="Ingreso" style="text-align:right;" class="text-success fw-bold">${new Intl.NumberFormat('es-CO', {style: 'currency', currency: 'COP', minimumFractionDigits: 0}).format(s.ingreso)}</td>
             </tr>
         `).join('');
     }
@@ -252,10 +318,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const tbody = document.getElementById('tablaProfesionales');
         tbody.innerHTML = data.map(p => `
             <tr>
-                <td>${escapeHtml(p.nombre)}</td>
-                <td style="text-align:right;">${p.citas}</td>
-                <td style="text-align:right;" class="text-success fw-bold">${new Intl.NumberFormat('es-CO', {style: 'currency', currency: 'COP', minimumFractionDigits: 0}).format(p.ingreso)}</td>
-                <td style="text-align:right;"><span class="stars">★</span> ${p.rating}</td>
+                <td data-label="Profesional">${escapeHtml(p.nombre)}</td>
+                <td data-label="Citas" style="text-align:right;">${p.citas}</td>
+                <td data-label="Ingreso" style="text-align:right;" class="text-success fw-bold">${new Intl.NumberFormat('es-CO', {style: 'currency', currency: 'COP', minimumFractionDigits: 0}).format(p.ingreso)}</td>
+                <td data-label="Rating" style="text-align:right;"><span class="stars">★</span> ${p.rating}</td>
             </tr>
         `).join('');
     }

@@ -65,6 +65,7 @@ $extraCSS = <<<CSS
     left: 0;
     width: 100%;
     height: 100%;
+    padding: 16px;
     background: rgba(0, 0, 0, 0.6);
     backdrop-filter: blur(4px);
     display: none; /* Oculto por defecto */
@@ -82,8 +83,101 @@ $extraCSS = <<<CSS
     background: white;
     width: 100%;
     max-width: 550px;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     border-radius: 8px;
     box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1);
+}
+.modal__body {
+    overflow-y: auto;
+    flex: 1;
+}
+.usr-table-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+.usr-action-btns {
+    display: inline-flex;
+    gap: 6px;
+    justify-content: center;
+    flex-wrap: wrap;
+}
+.usr-btn-label { display: none; }
+
+@media (max-width: 768px) {
+    .usr-table-header { flex-direction: column; align-items: stretch; }
+    .usr-table-header .btn { width: 100%; min-height: 40px; justify-content: center; }
+
+    .usr-card .table-container { border: none; overflow: visible; }
+    .usr-table, .usr-table tbody, .usr-table tr, .usr-table td { display: block; width: 100%; }
+    .usr-table thead { display: none; }
+    .usr-table tbody tr {
+        background: #fff;
+        border: 1px solid var(--color-border, #e2e8f0);
+        border-radius: 10px;
+        padding: 12px;
+        margin-bottom: 12px;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    }
+    .usr-table tbody tr:last-child { margin-bottom: 0; }
+    .usr-table tbody td {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        padding: 6px 0 !important;
+        border-bottom: 1px solid #f1f5f9;
+        white-space: normal !important;
+        text-align: right !important;
+        font-size: 0.85rem !important;
+        word-break: break-word;
+    }
+    .usr-table tbody td::before {
+        content: attr(data-label);
+        font-weight: 600;
+        color: var(--color-text-muted, #64748b);
+        font-size: 0.75rem;
+        text-align: left;
+        flex-shrink: 0;
+    }
+    .usr-table tbody td.usr-cell-primary {
+        flex-direction: column;
+        align-items: flex-start;
+        text-align: left !important;
+        font-size: 0.96rem !important;
+        font-weight: 700;
+        padding-bottom: 8px !important;
+    }
+    .usr-table tbody td.usr-cell-primary::before { margin-bottom: 2px; }
+    .usr-table tbody td.usr-cell-actions {
+        border-bottom: none;
+        padding-top: 10px !important;
+        padding-bottom: 0 !important;
+        justify-content: flex-end;
+    }
+    .usr-table tbody td.usr-cell-actions::before { display: none; }
+    .usr-action-btns { width: 100%; }
+    .usr-action-btns .btn {
+        flex: 1;
+        min-height: 36px;
+        justify-content: center;
+        border: 1px solid var(--color-border, #e2e8f0);
+        background: #f8fafc;
+    }
+    .usr-btn-label { display: inline; margin-left: 4px; font-size: 0.78rem; font-weight: 600; }
+    .usr-table tbody td.usr-cell-empty {
+        display: block;
+        text-align: center !important;
+        border-bottom: none;
+        padding: 16px 8px !important;
+    }
+    .usr-table tbody td.usr-cell-empty::before { display: none; }
 }
 CSS;
 
@@ -107,13 +201,13 @@ ob_start();
 </section>
 
 <!-- Tabla de usuarios del personal -->
-<section class="card">
-    <div class="d-flex justify-between align-center" style="margin-bottom:16px;">
+<section class="card usr-card">
+    <div class="usr-table-header">
         <h3 class="card__title" style="margin:0;border:none;padding:0;">Personal del Sistema</h3>
         <button class="btn btn--primary" onclick="abrirModalNuevoUsuario()">➕ Nuevo Usuario</button>
     </div>
     <div class="table-container">
-        <table class="table">
+        <table class="table usr-table">
             <thead>
                 <tr>
                     <th>ID</th>
@@ -125,7 +219,7 @@ ob_start();
                 </tr>
             </thead>
             <tbody id="tablaUsuarios">
-                <tr><td colspan="6" class="text-center text-muted p-5">Cargando usuarios...</td></tr>
+                <tr><td colspan="6" class="usr-cell-empty text-center text-muted p-5">Cargando usuarios...</td></tr>
             </tbody>
         </table>
     </div>
@@ -248,7 +342,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const tbody = document.getElementById('tablaUsuarios');
 
         if (!usuarios.length) {
-            tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted p-5">No hay usuarios registrados.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="6" class="usr-cell-empty text-center text-muted p-5">No hay usuarios registrados.</td></tr>';
             return;
         }
 
@@ -269,22 +363,24 @@ document.addEventListener('DOMContentLoaded', () => {
             // Visible para todos los roles EXCEPTO RECEPCIONIST y CLIENT
             const showHabilidades = !['RECEPCIONIST', 'CLIENT'].includes(u.role_name) && !!u.role_name;
             const habilidadesBtn = showHabilidades 
-                ? `<button class="btn btn--ghost btn--sm" onclick="abrirModalHabilidades(${u.user_id})" title="Gestionar Habilidades Técnicas">💼</button>`
+                ? `<button class="btn btn--ghost btn--sm" onclick="abrirModalHabilidades(${u.user_id})" title="Gestionar Habilidades Técnicas">💼<span class="usr-btn-label">Habilidades</span></button>`
                 : '';
 
             return `
                 <tr id="user-row-${u.user_id}">
-                    <td class="fw-bold">#${u.user_id}</td>
-                    <td>${escapeHtml(u.first_name)} ${escapeHtml(u.last_name)}</td>
-                    <td class="text-muted">${escapeHtml(u.email)}</td>
-                    <td><span class="badge ${role.class}">${role.label}</span></td>
-                    <td><span class="user-status ${statusClass}">${statusText}</span></td>
-                    <td style="text-align:center;">
-                        ${habilidadesBtn}
-                        <button class="btn btn--ghost btn--sm" onclick="editarUsuario(${u.user_id})" title="Editar">✏️</button>
-                        <button class="btn btn--ghost btn--sm" onclick="toggleEstadoUsuario(${u.user_id})" title="Activar/Desactivar">
-                            ${u.is_active ? '⏸️' : '▶️'}
-                        </button>
+                    <td data-label="ID" class="fw-bold">#${u.user_id}</td>
+                    <td data-label="Nombre Completo" class="usr-cell-primary">${escapeHtml(u.first_name)} ${escapeHtml(u.last_name)}</td>
+                    <td data-label="Correo" class="text-muted">${escapeHtml(u.email)}</td>
+                    <td data-label="Rol Actual"><span class="badge ${role.class}">${role.label}</span></td>
+                    <td data-label="Estado"><span class="user-status ${statusClass}">${statusText}</span></td>
+                    <td data-label="Acciones" class="usr-cell-actions" style="text-align:center;">
+                        <div class="usr-action-btns">
+                            ${habilidadesBtn}
+                            <button class="btn btn--ghost btn--sm" onclick="editarUsuario(${u.user_id})" title="Editar">✏️<span class="usr-btn-label">Editar</span></button>
+                            <button class="btn btn--ghost btn--sm" onclick="toggleEstadoUsuario(${u.user_id})" title="Activar/Desactivar">
+                                ${u.is_active ? '⏸️' : '▶️'}<span class="usr-btn-label">${u.is_active ? 'Pausar' : 'Activar'}</span>
+                            </button>
+                        </div>
                     </td>
                 </tr>
             `;

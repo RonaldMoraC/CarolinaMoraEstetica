@@ -36,8 +36,8 @@ ob_start();
             <span class="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Especialista</span>
             <span id="activeProfLabel" class="text-xs text-primary-600 dark:text-primary-400 font-semibold">Todos</span>
         </div>
-        <div class="flex gap-2 overflow-x-auto pb-1.5 no-scrollbar" id="professionalFilters">
-            <!-- Chips inyectados dinámicamente por CatalogView -->
+        <div id="professionalFilters">
+            <!-- Chips o dropdown inyectados dinámicamente por CatalogView -->
         </div>
     </div>
 

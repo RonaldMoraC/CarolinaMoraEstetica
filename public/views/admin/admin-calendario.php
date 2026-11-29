@@ -1,8 +1,7 @@
-<?php
-
+<?php declare(strict_types=1);
 /**
  * Calendario Maestro - Panel Administrativo
- * Estética Carolina Mora - CarolinaMoraEstetica
+ * Estética Carolina Mora - Antigravity v2.0
  *
  * Vista global semanal de ocupación de agenda por profesional.
  */
@@ -399,4 +398,3 @@ document.addEventListener('DOMContentLoaded', () => {
 JS;
 
 require_once __DIR__ . '/../layouts/admin-layout.php';
-

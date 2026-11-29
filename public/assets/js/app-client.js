@@ -570,19 +570,36 @@ class CatalogView {
         }
     }
 
-    // F-12: Renderiza los chips interactivos de especialistas
+    // F-12: Umbral para cambiar de pills a dropdown con búsqueda
+    static PROF_DROPDOWN_THRESHOLD = 6;
+
+    // F-12: Renderiza el filtro de especialistas (pills o dropdown según cantidad)
     renderProfessionalFilters() {
         const container = document.getElementById('professionalFilters');
         if (!container) return;
         container.innerHTML = '';
 
+        // Si hay muchos especialistas, usar dropdown con búsqueda
+        if (this.allProfessionals.length > this.constructor.PROF_DROPDOWN_THRESHOLD) {
+            // Dropdown necesita contenedor block, no flex
+            container.className = 'w-full';
+            this.renderProfessionalDropdown(container);
+        } else {
+            // Pills necesitan flex con scroll horizontal
+            container.className = 'flex gap-2 overflow-x-auto pb-1.5 no-scrollbar';
+            this.renderProfessionalPills(container);
+        }
+    }
+
+    // F-12: Renderiza pills horizontales (pocos especialistas)
+    renderProfessionalPills(container) {
         // Chip "Todos"
         const isTodosActive = this.currentProfessional === 'todos';
         const todosChip = document.createElement('button');
         todosChip.type = 'button';
         todosChip.className = 'prof-filter-chip flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-semibold whitespace-nowrap transition cursor-pointer '
-            + (isTodosActive 
-                ? 'border-primary-500 bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 ring-2 ring-primary-500/20' 
+            + (isTodosActive
+                ? 'border-primary-500 bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 ring-2 ring-primary-500/20'
                 : 'border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-700 dark:text-slate-300 hover:border-slate-300');
         todosChip.setAttribute('data-prof-id', 'todos');
         todosChip.innerHTML = `<span class="w-5 h-5 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center text-[10px]">✨</span> <span>Todos los Especialistas</span>`;
@@ -599,12 +616,12 @@ class CatalogView {
             const chip = document.createElement('button');
             chip.type = 'button';
             chip.className = 'prof-filter-chip flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-semibold whitespace-nowrap transition cursor-pointer '
-                + (isMatch 
-                    ? 'border-primary-500 bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 ring-2 ring-primary-500/20' 
+                + (isMatch
+                    ? 'border-primary-500 bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 ring-2 ring-primary-500/20'
                     : 'border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-700 dark:text-slate-300 hover:border-slate-300');
             chip.setAttribute('data-prof-id', String(profId));
 
-            const avatarHTML = photo 
+            const avatarHTML = photo
                 ? `<img src="${escapeHtml(photo)}" alt="${escapeHtml(fullName)}" class="w-5 h-5 rounded-full object-cover">`
                 : `<span class="w-5 h-5 rounded-full bg-primary-100 dark:bg-primary-900/50 text-primary-700 dark:text-primary-300 flex items-center justify-center text-[10px] font-bold">${escapeHtml(prof.first_name.charAt(0).toUpperCase())}</span>`;
 
@@ -614,14 +631,172 @@ class CatalogView {
         });
     }
 
+    // F-12: Renderiza dropdown con búsqueda (muchos especialistas)
+    renderProfessionalDropdown(container) {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'relative w-full max-w-xs';
+        wrapper.innerHTML = `
+            <button type="button" id="profDropdownBtn" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-primary-500/20" aria-haspopup="listbox" aria-expanded="false">
+                <span id="profDropdownLabel" class="truncate flex items-center gap-2">
+                    <span class="w-5 h-5 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center text-[10px]">✨</span>
+                    <span>Todos los Especialistas</span>
+                </span>
+                <i class="fas fa-chevron-down text-slate-400 text-xs transition-transform" id="profDropdownIcon"></i>
+            </button>
+            <div id="profDropdownMenu" class="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 rounded-lg shadow-lg opacity-0 invisible transform translate-y-1 transition-all duration-150 z-20 max-h-60 overflow-auto" role="listbox" aria-label="Seleccionar especialista">
+                <div class="p-2 border-b border-slate-100 dark:border-white/10">
+                    <input type="search" id="profSearchInput" placeholder="Buscar especialista..." class="w-full px-3 py-2 text-sm border border-slate-200 dark:border-white/10 rounded-lg bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-500/20" autocomplete="off" aria-label="Buscar especialista">
+                </div>
+                <div id="profDropdownOptions" class="py-1" role="listbox"></div>
+            </div>
+        `;
+        container.appendChild(wrapper);
+
+        const btn = wrapper.querySelector('#profDropdownBtn');
+        const menu = wrapper.querySelector('#profDropdownMenu');
+        const icon = wrapper.querySelector('#profDropdownIcon');
+        const searchInput = wrapper.querySelector('#profSearchInput');
+        const optionsContainer = wrapper.querySelector('#profDropdownOptions');
+        const label = wrapper.querySelector('#profDropdownLabel');
+
+        // Populate options
+        this.populateProfessionalDropdownOptions(optionsContainer);
+
+        // Toggle dropdown
+        let isOpen = false;
+        const openDropdown = () => {
+            isOpen = true;
+            menu.classList.remove('opacity-0', 'invisible', 'translate-y-1');
+            menu.classList.add('opacity-100', 'visible', 'translate-y-0');
+            icon.style.transform = 'rotate(180deg)';
+            btn.setAttribute('aria-expanded', 'true');
+            searchInput.focus();
+        };
+        const closeDropdown = () => {
+            isOpen = false;
+            menu.classList.add('opacity-0', 'invisible', 'translate-y-1');
+            menu.classList.remove('opacity-100', 'visible', 'translate-y-0');
+            icon.style.transform = 'rotate(0deg)';
+            btn.setAttribute('aria-expanded', 'false');
+            searchInput.value = '';
+            this.populateProfessionalDropdownOptions(optionsContainer); // reset filter
+        };
+
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            isOpen ? closeDropdown() : openDropdown();
+        });
+
+        // Close on outside click
+        document.addEventListener('click', (e) => {
+            if (isOpen && !wrapper.contains(e.target)) {
+                closeDropdown();
+            }
+        });
+
+        // Search filter
+        searchInput.addEventListener('input', (e) => {
+            const query = e.target.value.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+            this.populateProfessionalDropdownOptions(optionsContainer, query);
+        });
+
+        // Keyboard navigation
+        searchInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closeDropdown();
+                btn.focus();
+            }
+        });
+
+        // Store references for updates
+        this._profDropdownRefs = { wrapper, btn, menu, label, optionsContainer, searchInput };
+    }
+
+    // F-12: Pobla las opciones del dropdown de especialistas
+    populateProfessionalDropdownOptions(container, query = '') {
+        container.innerHTML = '';
+
+        // Option "Todos"
+        const todosOpt = document.createElement('button');
+        todosOpt.type = 'button';
+        todosOpt.className = 'prof-dropdown-option w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-left transition '
+            + (this.currentProfessional === 'todos'
+                ? 'bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300'
+                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5');
+        todosOpt.setAttribute('role', 'option');
+        todosOpt.setAttribute('data-prof-id', 'todos');
+        todosOpt.setAttribute('aria-selected', this.currentProfessional === 'todos');
+        todosOpt.innerHTML = `<span class="w-5 h-5 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center text-[10px]">✨</span> <span>Todos los Especialistas</span>`;
+        todosOpt.addEventListener('click', () => {
+            this.filterByProfessional('todos', 'Todos');
+            this.closeProfessionalDropdown();
+        });
+        container.appendChild(todosOpt);
+
+        // Filter professionals
+        const filtered = this.allProfessionals.filter(prof => {
+            const fullName = `${prof.first_name} ${prof.last_name}`.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+            return fullName.includes(query);
+        });
+
+        if (filtered.length === 0 && query) {
+            const emptyOpt = document.createElement('div');
+            emptyOpt.className = 'px-3 py-2.5 text-sm text-slate-400 dark:text-slate-500 text-center';
+            emptyOpt.textContent = 'No se encontraron especialistas';
+            container.appendChild(emptyOpt);
+        }
+
+        filtered.forEach(prof => {
+            const profId = prof.professional_profile_id;
+            const fullName = `${prof.first_name} ${prof.last_name}`.trim();
+            const photo = prof.portfolio_photo_url;
+            const isMatch = String(this.currentProfessional) === String(profId);
+
+            const opt = document.createElement('button');
+            opt.type = 'button';
+            opt.className = 'prof-dropdown-option w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-left transition '
+                + (isMatch
+                    ? 'bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300'
+                    : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5');
+            opt.setAttribute('role', 'option');
+            opt.setAttribute('data-prof-id', String(profId));
+            opt.setAttribute('aria-selected', isMatch);
+
+            const avatarHTML = photo
+                ? `<img src="${escapeHtml(photo)}" alt="${escapeHtml(fullName)}" class="w-5 h-5 rounded-full object-cover">`
+                : `<span class="w-5 h-5 rounded-full bg-primary-100 dark:bg-primary-900/50 text-primary-700 dark:text-primary-300 flex items-center justify-center text-[10px] font-bold">${escapeHtml(prof.first_name.charAt(0).toUpperCase())}</span>`;
+
+            opt.innerHTML = `${avatarHTML} <span class="truncate">${escapeHtml(fullName)}</span>`;
+            opt.addEventListener('click', () => {
+                this.filterByProfessional(profId, fullName);
+                this.closeProfessionalDropdown();
+            });
+            container.appendChild(opt);
+        });
+    }
+
+    // F-12: Cierra el dropdown de especialistas
+    closeProfessionalDropdown() {
+        if (!this._profDropdownRefs) return;
+        const { menu, icon, btn, searchInput } = this._profDropdownRefs;
+        menu.classList.add('opacity-0', 'invisible', 'translate-y-1');
+        menu.classList.remove('opacity-100', 'visible', 'translate-y-0');
+        icon.style.transform = 'rotate(0deg)';
+        btn.setAttribute('aria-expanded', 'false');
+        searchInput.value = '';
+    }
+
     // F-12: Selecciona un especialista y filtra el catálogo
     filterByProfessional(profId, profName) {
         this.currentProfessional = profId;
+
+        // Update the active label (used by both pills and dropdown)
         const activeLabel = document.getElementById('activeProfLabel');
         if (activeLabel) {
             activeLabel.textContent = profName;
         }
 
+        // Update pills UI (if rendered)
         document.querySelectorAll('.prof-filter-chip').forEach(chip => {
             const isMatch = chip.getAttribute('data-prof-id') === String(profId);
             chip.classList.toggle('border-primary-500', isMatch);
@@ -638,6 +813,36 @@ class CatalogView {
             chip.classList.toggle('dark:bg-white/5', !isMatch);
             chip.classList.toggle('text-slate-700', !isMatch);
             chip.classList.toggle('dark:text-slate-300', !isMatch);
+        });
+
+        // Update dropdown label (if rendered)
+        if (this._profDropdownRefs?.label) {
+            const isTodos = profId === 'todos';
+            const avatarHTML = isTodos
+                ? `<span class="w-5 h-5 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center text-[10px]">✨</span>`
+                : (() => {
+                    const prof = this.allProfessionals.find(p => String(p.professional_profile_id) === String(profId));
+                    if (!prof) return `<span class="w-5 h-5 rounded-full bg-primary-100 dark:bg-primary-900/50 text-primary-700 dark:text-primary-300 flex items-center justify-center text-[10px] font-bold">${escapeHtml(profName.charAt(0).toUpperCase())}</span>`;
+                    const photo = prof.portfolio_photo_url;
+                    return photo
+                        ? `<img src="${escapeHtml(photo)}" alt="${escapeHtml(profName)}" class="w-5 h-5 rounded-full object-cover">`
+                        : `<span class="w-5 h-5 rounded-full bg-primary-100 dark:bg-primary-900/50 text-primary-700 dark:text-primary-300 flex items-center justify-center text-[10px] font-bold">${escapeHtml(prof.first_name.charAt(0).toUpperCase())}</span>`;
+                })();
+            this._profDropdownRefs.label.innerHTML = `${avatarHTML} <span class="truncate">${escapeHtml(profName)}</span>`;
+        }
+
+        // Update dropdown options aria-selected (if rendered)
+        document.querySelectorAll('.prof-dropdown-option').forEach(opt => {
+            const isMatch = opt.getAttribute('data-prof-id') === String(profId);
+            opt.setAttribute('aria-selected', isMatch);
+            opt.classList.toggle('bg-primary-50', isMatch);
+            opt.classList.toggle('dark:bg-primary-950/40', isMatch);
+            opt.classList.toggle('text-primary-700', isMatch);
+            opt.classList.toggle('dark:text-primary-300', isMatch);
+            opt.classList.toggle('text-slate-700', !isMatch);
+            opt.classList.toggle('dark:text-slate-300', !isMatch);
+            opt.classList.toggle('hover:bg-slate-50', !isMatch);
+            opt.classList.toggle('dark:hover:bg-white/5', !isMatch);
         });
 
         this.applyFilters();
@@ -3294,6 +3499,13 @@ class PagosView {
                 </button>
             </div>
         `;
+        // Ocultar badge de resumen en estado de error para evitar mostrar un "0 pagos" estático engañoso
+        if (this.summaryBadge) {
+            this.summaryBadge.classList.add('hidden');
+        }
+        if (this.totalCountBadge) {
+            this.totalCountBadge.textContent = '0 pagos';
+        }
         const retryBtn = document.getElementById('pagosRetryBtn');
         if (retryBtn) {
             retryBtn.addEventListener('click', () => this.load(this.currentPage));
@@ -3827,6 +4039,20 @@ class LoyaltyManager {
         const catDescText = document.getElementById('catalogLoyaltyDescText');
         const catBadge = document.getElementById('catalogLoyaltyBadge');
 
+        // Función para cargar niveles dinámicamente si no existen
+        const getTiers = async () => {
+            if (window.appLoyaltyTiers) return window.appLoyaltyTiers;
+            try {
+                const response = await fetch('/CarolinaMoraEstetica/api/v1/loyalty/tiers');
+                const data = await response.json();
+                if (data.success) {
+                    window.appLoyaltyTiers = data.data;
+                    return data.data;
+                }
+            } catch (e) { console.error(e); }
+            return [];
+        };
+
         if (catBanner) {
             catBanner.classList.remove('hidden');
             if (catIcon) catIcon.textContent = currentTier.icon || '🥉';
@@ -3838,12 +4064,15 @@ class LoyaltyManager {
                     catBadge.className = 'px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-emerald-400/20 text-emerald-800 dark:text-emerald-300 border border-emerald-400/30 whitespace-nowrap';
                 }
             } else {
-                if (catTierText) catTierText.textContent = 'Club de Bienestar VIP';
-                if (catDescText) catDescText.textContent = 'Completa tus primeras 3 visitas para desbloquear hasta un 15% de descuento.';
-                if (catBadge) {
-                    catBadge.textContent = `${data.completed_visits || 0}/3 Visitas`;
-                    catBadge.className = 'px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-amber-400/20 text-amber-700 dark:text-amber-300 border border-amber-400/30 whitespace-nowrap';
-                }
+                getTiers().then(tiers => {
+                    const nextTier = tiers.find(t => t.min_visits > (data.completed_visits || 0)) || tiers[tiers.length - 1];
+                    if (catTierText) catTierText.textContent = 'Club de Bienestar VIP';
+                    if (catDescText) catDescText.textContent = `¡Sigue agendando! Completa ${nextTier.min_visits} visitas para ascender a ${nextTier.name} y obtener un ${nextTier.discount_percentage}% de descuento.`;
+                    if (catBadge) {
+                        catBadge.textContent = `${data.completed_visits || 0}/${nextTier.min_visits} Visitas`;
+                        catBadge.className = 'px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-amber-400/20 text-amber-700 dark:text-amber-300 border border-amber-400/30 whitespace-nowrap';
+                    }
+                });
             }
         }
     }

@@ -20,6 +20,19 @@ $extraCSS = <<<CSS
     height: fit-content;
     position: sticky;
     top: 24px;
+    min-width: 0;
+}
+.promo-history-section {
+    flex: 2;
+    min-width: 0;
+}
+.promo-history-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
 }
 .promo-code {
     font-family: 'Courier New', monospace;
@@ -30,6 +43,79 @@ $extraCSS = <<<CSS
     padding: 2px 8px;
     border-radius: var(--radius-sm);
     font-size: 0.9rem;
+}
+.promo-btn-label { display: none; }
+
+@media (max-width: 992px) {
+    .promo-form-section { position: static; width: 100%; }
+    .promo-history-section { width: 100%; }
+}
+
+@media (max-width: 768px) {
+    .promo-history-header { flex-direction: column; align-items: stretch; }
+    .promo-history-header > div { width: 100%; }
+    .promo-history-header select { width: 100% !important; }
+
+    .promo-history-section .table-container { border: none; overflow: visible; }
+    .promo-table, .promo-table tbody, .promo-table tr, .promo-table td { display: block; width: 100%; }
+    .promo-table thead { display: none; }
+    .promo-table tbody tr {
+        background: #fff;
+        border: 1px solid var(--color-border, #e2e8f0);
+        border-radius: 10px;
+        padding: 12px;
+        margin-bottom: 12px;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    }
+    .promo-table tbody tr:last-child { margin-bottom: 0; }
+    .promo-table tbody td {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        padding: 6px 0 !important;
+        border-bottom: 1px solid #f1f5f9;
+        white-space: normal !important;
+        text-align: right !important;
+        font-size: 0.85rem !important;
+    }
+    .promo-table tbody td::before {
+        content: attr(data-label);
+        font-weight: 600;
+        color: var(--color-text-muted, #64748b);
+        font-size: 0.75rem;
+        text-align: left;
+        flex-shrink: 0;
+    }
+    .promo-table tbody td.promo-cell-primary {
+        flex-direction: column;
+        align-items: flex-start;
+        text-align: left !important;
+        padding-bottom: 8px !important;
+    }
+    .promo-table tbody td.promo-cell-primary::before { margin-bottom: 4px; }
+    .promo-table tbody td.promo-cell-actions {
+        border-bottom: none;
+        padding-top: 10px !important;
+        padding-bottom: 0 !important;
+        justify-content: flex-end;
+    }
+    .promo-table tbody td.promo-cell-actions::before { display: none; }
+    .promo-table tbody td.promo-cell-actions .btn {
+        width: 100%;
+        min-height: 36px;
+        justify-content: center;
+        border: 1px solid var(--color-border, #e2e8f0);
+        background: #f8fafc;
+    }
+    .promo-btn-label { display: inline; margin-left: 6px; font-size: 0.8rem; font-weight: 600; }
+    .promo-table tbody td.promo-cell-empty {
+        display: block;
+        text-align: center !important;
+        border-bottom: none;
+        padding: 16px 8px !important;
+    }
+    .promo-table tbody td.promo-cell-empty::before { display: none; }
 }
 CSS;
 
@@ -53,8 +139,8 @@ ob_start();
     <?php endif; ?>
 
     <!-- Historial de promociones -->
-    <section class="card" style="flex:2;">
-        <div class="d-flex justify-between align-center" style="margin-bottom:16px;">
+    <section class="card promo-history-section">
+        <div class="promo-history-header">
             <h3 class="card__title" style="margin:0;border:none;padding:0;">Historial de Campañas</h3>
             <div>
                 <select id="filtroEstado" class="form-control" style="width:auto;">
@@ -66,7 +152,7 @@ ob_start();
             </div>
         </div>
         <div class="table-container">
-            <table class="table">
+            <table class="table promo-table">
                 <thead>
                     <tr>
                         <th>Código</th>
@@ -78,7 +164,7 @@ ob_start();
                     </tr>
                 </thead>
                 <tbody id="tablaPromociones">
-                    <tr><td colspan="<?= $isAdmin ? 6 : 5 ?>" class="text-center text-muted p-5">Cargando promociones...</td></tr>
+                    <tr><td colspan="<?= $isAdmin ? 6 : 5 ?>" class="promo-cell-empty text-center text-muted p-5">Cargando promociones...</td></tr>
                 </tbody>
             </table>
         </div>
@@ -282,7 +368,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         if (!filtradas.length) {
-            tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted p-5">No hay promociones que coincidan con el filtro.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="6" class="promo-cell-empty text-center text-muted p-5">No hay promociones que coincidan con el filtro.</td></tr>';
             return;
         }
 
@@ -299,13 +385,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
             return `
                 <tr id="promo-row-\${p.promotion_id}">
-                    <td><span class="promo-code">\${escapeHtml(p.name)}</span></td>
-                    <td class="fw-bold">\${p.discount_percentage}% OFF</td>
-                    <td class="text-muted">\${p.services_count} servicios</td>
-                    <td class="text-muted" style="font-size:0.85rem;">\${fechaInicio} — \${fechaFin}</td>
-                    <td><span class="badge \${status.class}">\${status.label}</span></td>
-                    \${isAdmin ? \`<td style="text-align:center;">
-                        <button class="btn btn--ghost btn--sm" onclick="eliminarPromocion(\${p.promotion_id})" title="Eliminar">🗑️</button>
+                    <td class="promo-cell-primary" data-label="Código"><span class="promo-code">\${escapeHtml(p.name)}</span></td>
+                    <td data-label="Descuento" class="fw-bold">\${p.discount_percentage}% OFF</td>
+                    <td data-label="Servicios" class="text-muted">\${p.services_count} servicios</td>
+                    <td data-label="Periodo de Validez" class="text-muted" style="font-size:0.85rem;">\${fechaInicio} — \${fechaFin}</td>
+                    <td data-label="Estado"><span class="badge \${status.class}">\${status.label}</span></td>
+                    \${isAdmin ? \`<td data-label="Acciones" class="promo-cell-actions" style="text-align:center;">
+                        <button class="btn btn--ghost btn--sm" onclick="eliminarPromocion(\${p.promotion_id})" title="Eliminar">🗑️<span class="promo-btn-label">Eliminar</span></button>
                     </td>\` : ''}
                 </tr>
             \`;

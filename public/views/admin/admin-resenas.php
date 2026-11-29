@@ -58,6 +58,94 @@ $extraCSS = <<<CSS
     font-weight: 500;
     max-width: 400px;
 }
+.resenas-filters {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+}
+.resenas-filters__item select {
+    min-width: 200px;
+}
+@media (max-width: 768px) {
+    .resenas-filters {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+    }
+    .resenas-filters__item,
+    .resenas-filters__item select {
+        width: 100%;
+        min-width: 0;
+    }
+    .resenas-card .table-container { border: none; overflow: visible; }
+    .resenas-table, .resenas-table tbody, .resenas-table tr, .resenas-table td { display: block; width: 100%; }
+    .resenas-table thead { display: none; }
+    .resenas-table tbody tr {
+        background: #fff;
+        border: 1px solid var(--color-border, #e2e8f0);
+        border-radius: 10px;
+        padding: 12px;
+        margin-bottom: 12px;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    }
+    .resenas-table tbody tr:last-child { margin-bottom: 0; }
+    .resenas-table tbody td {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        padding: 6px 0 !important;
+        border-bottom: 1px solid #f1f5f9;
+        white-space: normal !important;
+        text-align: right !important;
+        font-size: 0.85rem !important;
+    }
+    .resenas-table tbody td::before {
+        content: attr(data-label);
+        font-weight: 600;
+        color: var(--color-text-muted, #64748b);
+        font-size: 0.75rem;
+        text-align: left;
+        flex-shrink: 0;
+    }
+    .resenas-table tbody td.resena-cell-primary {
+        flex-direction: column;
+        align-items: flex-start;
+        text-align: left !important;
+        font-size: 0.96rem !important;
+        padding-bottom: 8px !important;
+    }
+    .resenas-table tbody td.resena-cell-primary::before { margin-bottom: 2px; }
+    .resenas-table tbody td.resena-cell-comment {
+        flex-direction: column;
+        align-items: flex-start;
+        text-align: left !important;
+        max-width: none;
+        line-height: 1.45;
+    }
+    .resenas-table tbody td.resena-cell-comment::before { margin-bottom: 4px; }
+    .resenas-table tbody td.resena-cell-actions {
+        border-bottom: none;
+        padding-top: 10px !important;
+        padding-bottom: 0 !important;
+        justify-content: flex-end;
+    }
+    .resenas-table tbody td.resena-cell-actions::before { display: none; }
+    .resenas-table tbody td.resena-cell-actions .btn {
+        width: 100%;
+        min-height: 36px;
+        justify-content: center;
+    }
+    .resenas-table tbody td.resena-cell-empty {
+        display: block;
+        text-align: center !important;
+        border-bottom: none;
+        padding: 16px 8px !important;
+    }
+    .resenas-table tbody td.resena-cell-empty::before { display: none; }
+}
 CSS;
 
 ob_start();
@@ -84,14 +172,14 @@ ob_start();
 </section>
 
 <!-- Filtros -->
-<div class="d-flex align-center gap-3" style="margin-bottom:16px; flex-wrap:wrap;">
-    <div>
-        <select id="filtroProfesional" class="form-control" style="min-width:220px;">
+<div class="resenas-filters">
+    <div class="resenas-filters__item">
+        <select id="filtroProfesional" class="form-control">
             <option value="todos">Todos los profesionales</option>
         </select>
     </div>
-    <div>
-        <select id="filtroEstrellas" class="form-control" style="min-width:180px;">
+    <div class="resenas-filters__item">
+        <select id="filtroEstrellas" class="form-control">
             <option value="todos">Todas las calificaciones</option>
             <option value="5">5 estrellas</option>
             <option value="4">4 estrellas</option>
@@ -103,9 +191,9 @@ ob_start();
 </div>
 
 <!-- Tabla de reseñas -->
-<section class="card">
+<section class="card resenas-card">
     <div class="table-container">
-        <table class="table">
+        <table class="table resenas-table">
             <thead>
                 <tr>
                     <th>Cliente</th>
@@ -117,7 +205,7 @@ ob_start();
                 </tr>
             </thead>
             <tbody id="tablaResenas">
-                <tr><td colspan="6" class="text-center text-muted p-5">Cargando reseñas...</td></tr>
+                <tr><td colspan="6" class="resena-cell-empty text-center text-muted p-5">Cargando reseñas...</td></tr>
             </tbody>
         </table>
     </div>
@@ -206,18 +294,18 @@ document.addEventListener('DOMContentLoaded', () => {
         const tbody = document.getElementById('tablaResenas');
 
         if (!reseñas.length) {
-            tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted p-5">No hay reseñas que coincidan con los filtros.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="6" class="resena-cell-empty text-center text-muted p-5">No hay reseñas que coincidan con los filtros.</td></tr>';
             return;
         }
 
         tbody.innerHTML = reseñas.filter(r => r.is_visible !== 0).map(r => \`
             <tr id="resena-row-\${r.rating_id}">
-                <td class="fw-bold">\${escapeHtml(r.client_name)}</td>
-                <td>\${escapeHtml(r.professional_name)}</td>
-                <td>\${escapeHtml(r.service_name)}</td>
-                <td><span class="stars">\${generarEstrellas(r.score)}</span></td>
-                <td class="reseña-comment">"\${escapeHtml(r.comments)}"</td>
-                <td style="text-align:center;">
+                <td data-label="Cliente" class="fw-bold resena-cell-primary">\${escapeHtml(r.client_name)}</td>
+                <td data-label="Profesional">\${escapeHtml(r.professional_name)}</td>
+                <td data-label="Servicio">\${escapeHtml(r.service_name)}</td>
+                <td data-label="Calificación"><span class="stars">\${generarEstrellas(r.score)}</span></td>
+                <td data-label="Comentario" class="reseña-comment resena-cell-comment">"\${escapeHtml(r.comments)}"</td>
+                <td data-label="Acción" class="resena-cell-actions" style="text-align:center;">
                     <button class="btn btn--outline-danger btn--sm" onclick="ocultarResena(\${r.rating_id})">Ocultar</button>
                 </td>
             </tr>

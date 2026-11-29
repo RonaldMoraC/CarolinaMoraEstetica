@@ -45,10 +45,12 @@ ob_start();
 <!-- Accesos Rápidos Operativos -->
 <div class="dashboard-actions">
     <a href="<?php echo AppPath::url('/admin/recepcion'); ?>" class="btn-action-quick">
-        <span>📋 Ir al Control de Recepción y Check-in</span>
+        <span class="hide-mobile">📋 Ir al Control de Recepción y Check-in</span>
+        <span class="show-mobile">📋 Recepción & Check-in</span>
     </a>
     <a href="<?php echo AppPath::url('/admin/calendario'); ?>" class="btn-action-quick" style="background-color: var(--color-info-light); color: var(--color-info);">
-        <span>📅 Ver Calendario General</span>
+        <span class="hide-mobile">📅 Ver Calendario General</span>
+        <span class="show-mobile">📅 Ver Calendario</span>
     </a>
 </div>
 
