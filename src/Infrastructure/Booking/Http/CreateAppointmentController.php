@@ -23,7 +23,7 @@ use App\Infrastructure\Shared\Helpers\ResponseHelper;
  */
 final class CreateAppointmentController
 {
-    private const STAFF_ROLES = ['SUPER_ADMIN', 'MANAGER', 'RECEPCIONIST', 'ADMIN'];
+    private const STAFF_ROLES = ['SUPER_ADMIN', 'MANAGER', 'RECEPTIONIST', 'ADMIN'];
 
     private CreateAppointmentUseCase $createUseCase;
 

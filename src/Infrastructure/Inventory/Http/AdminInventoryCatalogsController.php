@@ -26,7 +26,7 @@ use Throwable;
  */
 final class AdminInventoryCatalogsController
 {
-    private const READ_ROLES  = ['SUPER_ADMIN', 'MANAGER', 'RECEPCIONIST', 'ESPECIALIST', 'ADMIN', '1'];
+    private const READ_ROLES  = ['SUPER_ADMIN', 'MANAGER', 'RECEPTIONIST', 'ESPECIALIST', 'ADMIN', '1'];
     private const WRITE_ROLES = ['SUPER_ADMIN', 'MANAGER', 'ADMIN', '1'];
 
     public function __construct(

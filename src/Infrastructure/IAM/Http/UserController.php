@@ -58,7 +58,7 @@ final class UserController
         $whereClause = '';
 
         if ($roleFilter === 'staff') {
-            $whereClause = "WHERE r.role_code IN ('SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPCIONIST')";
+            $whereClause = "WHERE r.role_code IN ('SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPTIONIST')";
         } elseif ($roleFilter === 'client') {
             $whereClause = "WHERE r.role_code = 'CLIENT'";
         }

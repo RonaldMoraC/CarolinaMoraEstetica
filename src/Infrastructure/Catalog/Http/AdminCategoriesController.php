@@ -26,7 +26,7 @@ use Throwable;
  */
 final class AdminCategoriesController
 {
-    private const ALLOWED_STAFF_ROLES = ['SUPER_ADMIN', 'MANAGER', 'RECEPCIONIST', 'ESPECIALIST', 'ADMIN', '1'];
+    private const ALLOWED_STAFF_ROLES = ['SUPER_ADMIN', 'MANAGER', 'RECEPTIONIST', 'ESPECIALIST', 'ADMIN', '1'];
 
     public function __construct(
         private readonly ManageCategoriesUseCase $manageCategoriesUseCase

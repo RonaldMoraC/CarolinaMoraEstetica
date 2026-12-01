@@ -54,7 +54,7 @@ final class ScheduleExceptionController
                 title: 'Error del Servidor',
                 detail: 'Ocurrió un error inesperado al procesar la excepción de horario.',
                 instance: $_SERVER['REQUEST_URI'] ?? '/api/v1/staffing/exceptions',
-                debug: ['exception' => $e->getMessage()]
+                extraData: ['exception' => $e->getMessage()]
             );
         }
     }
