@@ -12,15 +12,12 @@ use App\Application\IAM\Authenticate\TokenManagerInterface;
  */
 final class JwtTokenManager implements TokenManagerInterface
 {
-    private string $secret;
-    private int $ttl;
+    public function __construct(
+        private readonly string $secret,
+        private readonly int $ttl = 3600
+    ) {}
 
-    public function __construct(string $secret, int $ttl = 3600)
-    {
-        $this->secret = $secret;
-        $this->ttl = $ttl;
-    }
-
+    #[\Override]
     public function generate(array $claims): string
     {
         $header = json_encode(['alg' => 'HS256', 'typ' => 'JWT']);
@@ -40,6 +37,7 @@ final class JwtTokenManager implements TokenManagerInterface
         return "{$base64UrlHeader}.{$base64UrlPayload}.{$base64UrlSignature}";
     }
 
+    #[\Override]
     public function validate(string $token, bool $allowExpired = false): array
     {
         $parts = explode('.', $token);

@@ -39,7 +39,7 @@ final class ViewAuthMiddleware
         $isAdminRoute = str_contains($currentUri, '/admin');
         $isAppRoute = str_contains($currentUri, '/app');
 
-        $staffRoles = ['SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPCIONIST', '1', 'ADMIN'];
+        $staffRoles = ['SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPTIONIST', '1', 'ADMIN'];
 
         if ($isAdminRoute) {
             // Rutas de administración: Solo personal de staff
@@ -53,7 +53,7 @@ final class ViewAuthMiddleware
             }
         } elseif ($isAppRoute) {
             // Rutas de la PWA de clientes: Permitir CLIENT y también staff para supervisión
-            $allowedAppRoles = ['CLIENT', 'SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPCIONIST', '1', 'ADMIN'];
+            $allowedAppRoles = ['CLIENT', 'SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPTIONIST', '1', 'ADMIN'];
             if (!in_array($role, $allowedAppRoles, true)) {
                 $this->clearSessionCookiesAndRedirect();
             }

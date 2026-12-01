@@ -103,17 +103,22 @@ final class GlobalExceptionHandler
 
         // â¬â¬ 2. Construcción del campo 'detail' según el entorno â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬
         // Siempre proporcionar detalles completos del error para depuración en desarrollo.
-        $detail = $throwable->getMessage();
-        $extra  = [
-            'exception' => get_class($throwable),
-            'file'      => $throwable->getFile(),
-            'line'      => $throwable->getLine(),
-            'trace'     => array_slice(
-                explode("\n", $throwable->getTraceAsString()),
-                0,
-                15  // Limitar a 15 frames para no saturar la respuesta.
-            ),
-        ];
+        $detail = ($isProduction && $httpStatus >= 500)
+            ? 'Ocurrió un error interno. Por favor contacta al soporte técnico.'
+            : $throwable->getMessage();
+
+        $extra = $isProduction
+            ? []
+            : [
+                'exception' => get_class($throwable),
+                'file'      => $throwable->getFile(),
+                'line'      => $throwable->getLine(),
+                'trace'     => array_slice(
+                    explode("\n", $throwable->getTraceAsString()),
+                    0,
+                    15  // Limitar a 15 frames para no saturar la respuesta.
+                ),
+            ];
 
         // â¬â¬ 3. Log asíncrono del incidente (siempre, en ambos entornos) â¬â¬
         if ($logFilePath !== '') {
@@ -221,7 +226,9 @@ final class GlobalExceptionHandler
         ];
 
         // Fusionar datos extra SÃLO en entornos no productivos.
-        $payload['debug'] = $extraData; // Incluir siempre la información de depuración por ahora.
+        if ($extraData !== []) {
+            $payload['debug'] = $extraData;
+        }
 
         echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
 
