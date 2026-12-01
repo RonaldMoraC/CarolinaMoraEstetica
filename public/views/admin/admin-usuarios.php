@@ -102,6 +102,103 @@ $extraCSS = <<<CSS
     gap: 12px;
     margin-bottom: 16px;
 }
+.usr-toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+.usr-tabs {
+    display: flex;
+    gap: 6px;
+    background: #f1f5f9;
+    padding: 4px;
+    border-radius: 10px;
+    width: 100%;
+}
+.usr-tab {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--color-text-muted, #64748b);
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    min-height: 42px;
+}
+.usr-tab:hover {
+    color: var(--color-text, #1e293b);
+}
+.usr-tab--active {
+    background: #ffffff;
+    color: var(--color-accent, #8b5cf6);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+.usr-tab__count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    background: #e2e8f0;
+    color: #475569;
+}
+.usr-tab--active .usr-tab__count {
+    background: var(--color-primary-light, #ede9fe);
+    color: var(--color-accent, #8b5cf6);
+}
+.usr-search-wrap {
+    position: relative;
+    width: 100%;
+}
+.usr-search-input {
+    width: 100%;
+    padding: 10px 14px 10px 38px;
+    border: 1px solid var(--color-border, #e2e8f0);
+    border-radius: 8px;
+    font-size: 0.9rem;
+    background: #fff;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.usr-search-input:focus {
+    outline: none;
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 3px var(--color-primary-light);
+}
+.usr-search-icon {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--color-text-muted, #94a3b8);
+    pointer-events: none;
+    font-size: 0.95rem;
+}
+@media (min-width: 769px) {
+    .usr-toolbar {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+    }
+    .usr-tabs {
+        width: auto;
+        min-width: 320px;
+    }
+    .usr-search-wrap {
+        max-width: 300px;
+    }
+}
 .usr-action-btns {
     display: inline-flex;
     gap: 6px;
@@ -187,24 +284,41 @@ ob_start();
 <!-- Indicadores de usuarios -->
 <section class="metrics-grid" style="margin-bottom:24px;">
     <div class="card metric-card" style="border-left-color: var(--color-accent);">
-        <span class="metric-card__label">Usuarios Totales</span>
+        <span class="metric-card__label" id="labelTotalUsuarios">Personal Total</span>
         <div class="metric-card__value" id="totalUsuarios">0</div>
     </div>
     <div class="card metric-card" style="border-left-color: var(--color-success);">
-        <span class="metric-card__label">Personal Activo</span>
+        <span class="metric-card__label" id="labelActivos">Personal Activo</span>
         <div class="metric-card__value" id="personalActivo">0</div>
     </div>
     <div class="card metric-card" style="border-left-color: #9b59b6;">
-        <span class="metric-card__label">Administradores</span>
+        <span class="metric-card__label" id="labelTercerKpi">Administradores</span>
         <div class="metric-card__value" id="totalAdmins">0</div>
     </div>
 </section>
 
-<!-- Tabla de usuarios del personal -->
+<!-- Tabla de usuarios (Staff y Clientes separados por pestañas) -->
 <section class="card usr-card">
     <div class="usr-table-header">
-        <h3 class="card__title" style="margin:0;border:none;padding:0;">Personal del Sistema</h3>
+        <h3 class="card__title" id="tituloTablaUsuarios" style="margin:0;border:none;padding:0;">Personal del Sistema</h3>
         <button class="btn btn--primary" onclick="abrirModalNuevoUsuario()">➕ Nuevo Usuario</button>
+    </div>
+
+    <div class="usr-toolbar">
+        <div class="usr-tabs" role="tablist" aria-label="Tipo de usuarios">
+            <button type="button" class="usr-tab usr-tab--active" id="tabStaff" role="tab" aria-selected="true" onclick="cambiarTabUsuarios('staff')">
+                <span>👥 Personal (Staff)</span>
+                <span class="usr-tab__count" id="countStaff">0</span>
+            </button>
+            <button type="button" class="usr-tab" id="tabClient" role="tab" aria-selected="false" onclick="cambiarTabUsuarios('client')">
+                <span>✨ Clientes</span>
+                <span class="usr-tab__count" id="countClient">0</span>
+            </button>
+        </div>
+        <div class="usr-search-wrap">
+            <span class="usr-search-icon" aria-hidden="true">🔍</span>
+            <input type="search" id="buscarUsuario" class="usr-search-input" placeholder="Buscar por nombre, correo o teléfono..." oninput="filtrarUsuarios(this.value)">
+        </div>
     </div>
     <div class="table-container">
         <table class="table usr-table">
@@ -258,7 +372,7 @@ ob_start();
                         <option value="" disabled selected>-- Seleccione un Rol --</option>
                         <option value="SUPER_ADMIN">Administrador Global</option>
                         <option value="MANAGER">Administrador de Sucursal</option>
-                        <option value="RECEPCIONIST">Recepcionista</option>
+                        <option value="RECEPTIONIST">Recepcionista</option>
                         <option value="ESPECIALIST">Especialista Técnico</option>
                         <option value="CLIENT">Cliente</option>
                     </select>
@@ -306,50 +420,116 @@ document.addEventListener('DOMContentLoaded', () => {
     const api = window.adminApi;
     const alerts = window.adminAlerts;
 
+    let staffUsers = [];
+    let clientUsers = [];
     let usuarios = [];
+    let activeTab = 'staff';
+    let searchQuery = '';
 
     cargarUsuarios();
 
     async function cargarUsuarios() {
         try {
             if (api) {
-                const res = await api.get('/iam/users?role=staff');
-                if (res.success) {
-                    usuarios = res.data ?? [];
-                    renderUsuarios();
-                    actualizarIndicadores();
-                    return;
-                }
+                const [staffRes, clientRes] = await Promise.all([
+                    api.get('/iam/users?role=staff'),
+                    api.get('/iam/users?role=client')
+                ]);
+
+                staffUsers = staffRes?.success ? (staffRes.data ?? []) : [];
+                clientUsers = clientRes?.success ? (clientRes.data ?? []) : [];
+
+                document.getElementById('countStaff').textContent = staffUsers.length;
+                document.getElementById('countClient').textContent = clientUsers.length;
+
+                aplicarVistaActiva();
+                return;
             }
         } catch (error) {
             console.warn('[Usuarios] API no disponible:', error.message);
         }
 
-        usuarios = [];
-        renderUsuarios();
-        actualizarIndicadores();
+        staffUsers = [];
+        clientUsers = [];
+        document.getElementById('countStaff').textContent = '0';
+        document.getElementById('countClient').textContent = '0';
+        aplicarVistaActiva();
     }
 
-    function actualizarIndicadores() {
-        const activos = usuarios.filter(u => u.is_active === 1);
-        const admins = usuarios.filter(u => u.role_name === 'SUPER_ADMIN' || u.role_name === 'MANAGER');
-        document.getElementById('totalUsuarios').textContent = usuarios.length;
+    function aplicarVistaActiva() {
+        const baseList = activeTab === 'staff' ? staffUsers : clientUsers;
+        const q = searchQuery.trim().toLowerCase();
+
+        usuarios = q
+            ? baseList.filter(u => {
+                const fullName = `${u.first_name || ''} ${u.last_name || ''}`.toLowerCase();
+                const email = (u.email || '').toLowerCase();
+                const phone = (u.auth_phone || '').toLowerCase();
+                return fullName.includes(q) || email.includes(q) || phone.includes(q);
+            })
+            : baseList;
+
+        renderUsuarios();
+        actualizarIndicadores(baseList);
+    }
+
+    window.cambiarTabUsuarios = function(tab) {
+        if (tab !== 'staff' && tab !== 'client') return;
+        activeTab = tab;
+
+        const tabStaff = document.getElementById('tabStaff');
+        const tabClient = document.getElementById('tabClient');
+        const titulo = document.getElementById('tituloTablaUsuarios');
+
+        tabStaff.classList.toggle('usr-tab--active', tab === 'staff');
+        tabStaff.setAttribute('aria-selected', tab === 'staff' ? 'true' : 'false');
+        tabClient.classList.toggle('usr-tab--active', tab === 'client');
+        tabClient.setAttribute('aria-selected', tab === 'client' ? 'true' : 'false');
+
+        titulo.textContent = tab === 'staff' ? 'Personal del Sistema' : 'Clientes Registrados';
+        aplicarVistaActiva();
+    };
+
+    window.filtrarUsuarios = function(valor) {
+        searchQuery = valor || '';
+        aplicarVistaActiva();
+    };
+
+    function actualizarIndicadores(baseList = []) {
+        const activos = baseList.filter(u => u.is_active === 1);
+        document.getElementById('totalUsuarios').textContent = baseList.length;
         document.getElementById('personalActivo').textContent = activos.length;
-        document.getElementById('totalAdmins').textContent = admins.length;
+
+        if (activeTab === 'staff') {
+            const admins = baseList.filter(u => u.role_name === 'SUPER_ADMIN' || u.role_name === 'MANAGER');
+            document.getElementById('labelTotalUsuarios').textContent = 'Personal Total';
+            document.getElementById('labelActivos').textContent = 'Personal Activo';
+            document.getElementById('labelTercerKpi').textContent = 'Administradores';
+            document.getElementById('totalAdmins').textContent = admins.length;
+        } else {
+            const inactivos = baseList.filter(u => u.is_active !== 1);
+            document.getElementById('labelTotalUsuarios').textContent = 'Clientes Totales';
+            document.getElementById('labelActivos').textContent = 'Clientes Activos';
+            document.getElementById('labelTercerKpi').textContent = 'Clientes Inactivos';
+            document.getElementById('totalAdmins').textContent = inactivos.length;
+        }
     }
 
     function renderUsuarios() {
         const tbody = document.getElementById('tablaUsuarios');
 
         if (!usuarios.length) {
-            tbody.innerHTML = '<tr><td colspan="6" class="usr-cell-empty text-center text-muted p-5">No hay usuarios registrados.</td></tr>';
+            const emptyMsg = searchQuery.trim()
+                ? 'No se encontraron usuarios que coincidan con la búsqueda.'
+                : (activeTab === 'client' ? 'No hay clientes registrados.' : 'No hay personal registrado.');
+            tbody.innerHTML = `<tr><td colspan="6" class="usr-cell-empty text-center text-muted p-5">${emptyMsg}</td></tr>`;
             return;
         }
 
         const roleLabels = {
             'SUPER_ADMIN': { label: 'Admin Global', class: 'badge--danger' },
             'MANAGER': { label: 'Admin Sucursal', class: 'badge--warning' },
-            'RECEPCIONIST': { label: 'Recepcionista', class: 'badge--info' },
+            'RECEPTIONIST': { label: 'Recepcionista', class: 'badge--info' },
             'ESPECIALIST': { label: 'Especialista', class: 'badge--success' },
             'CLIENT': { label: 'Cliente', class: 'badge--neutral' },
         };
@@ -360,8 +540,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const statusText = u.is_active ? 'Activo' : 'Inactivo';
 
             // Skill: Botón condicional para personal técnico/admin
-            // Visible para todos los roles EXCEPTO RECEPCIONIST y CLIENT
-            const showHabilidades = !['RECEPCIONIST', 'CLIENT'].includes(u.role_name) && !!u.role_name;
+            // Visible para todos los roles EXCEPTO RECEPTIONIST y CLIENT
+            const showHabilidades = !['RECEPTIONIST', 'CLIENT'].includes(u.role_name) && !!u.role_name;
             const habilidadesBtn = showHabilidades 
                 ? `<button class="btn btn--ghost btn--sm" onclick="abrirModalHabilidades(${u.user_id})" title="Gestionar Habilidades Técnicas">💼<span class="usr-btn-label">Habilidades</span></button>`
                 : '';
@@ -388,9 +568,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     window.abrirModalNuevoUsuario = function() {
-        document.getElementById('modalUsuarioTitulo').textContent = 'Nuevo Usuario';
+        document.getElementById('modalUsuarioTitulo').textContent = activeTab === 'client' ? 'Nuevo Cliente' : 'Nuevo Usuario';
         document.getElementById('usuarioId').value = '';
         document.getElementById('formUsuario').reset();
+        document.getElementById('inputRol').value = activeTab === 'client' ? 'CLIENT' : '';
         document.getElementById('inputActivo').checked = true;
         document.getElementById('groupPassword').style.display = '';
         document.getElementById('inputPassword').required = true;

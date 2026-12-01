@@ -12,8 +12,8 @@ define('ADMIN_LAYOUT_LOADED', true);
 // Leer el rol desde la cookie antes de cualquier verificación de acceso.
 $userRole = $_COOKIE['user_role'] ?? '';
 
-// Autorización: ADMIN, MANAGER, ESPECIALIST y RECEPCIONIST pueden ver reseñas.
-$canView = in_array($userRole, ['SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPCIONIST'], true);
+// Autorización: ADMIN, MANAGER, ESPECIALIST y RECEPTIONIST pueden ver reseñas.
+$canView = in_array($userRole, ['SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPTIONIST'], true);
 if (!$canView) {
     header('Location: ' . \App\Infrastructure\Shared\Utils\AppPath::url('/admin/dashboard'));
     exit;

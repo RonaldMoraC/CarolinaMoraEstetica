@@ -47,7 +47,7 @@
 
         const token = localStorage.getItem('auth_token');
         const role = (localStorage.getItem('user_role') || '').toUpperCase().trim();
-        const staffRoles = ['SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPCIONIST'];
+        const staffRoles = ['SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPTIONIST'];
 
         if (!token || !staffRoles.includes(role)) {
             window.location.href = window.fullBaseUrl + '/login';

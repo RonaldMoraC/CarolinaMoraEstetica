@@ -18,7 +18,7 @@
 // Extraer token y rol del usuario autenticado
 $token = $_COOKIE['auth_token'] ?? '';
 $userRole = $_COOKIE['user_role'] ?? '';
-$staffRoles = ['SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPCIONIST'];
+$staffRoles = ['SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPTIONIST'];
 
 // Protección: solo accesible si hay sesión válida de staff o desde include interno
 if (!defined('ADMIN_LAYOUT_LOADED')) {

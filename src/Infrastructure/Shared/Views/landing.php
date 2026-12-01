@@ -339,7 +339,7 @@ declare(strict_types=1);
             if (token && role && authZone) {
                 const base = getProjectBase();
                 
-                const target = (role === 'SUPER_ADMIN' || role === 'MANAGER' || role === 'ESPECIALIST' || role === 'RECEPCIONIST')
+                const target = (role === 'SUPER_ADMIN' || role === 'MANAGER' || role === 'ESPECIALIST' || role === 'RECEPTIONIST')
                     ? '/admin/dashboard' : '/app/dashboard';
 
                 const fullPath = base + target;

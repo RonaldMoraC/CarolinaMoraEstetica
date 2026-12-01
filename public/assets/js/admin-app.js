@@ -560,7 +560,7 @@ const AdminApp = (() => {
             const role = localStorage.getItem('user_role');
 
             // Roles de staff válidos para acceso al admin
-            const staffRoles = ['SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPCIONIST'];
+            const staffRoles = ['SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPTIONIST'];
 
             if (!token || !staffRoles.includes(role)) {
                 console.warn('[AdminApp] Sin autenticación válida, redirigiendo al login...');

@@ -96,7 +96,7 @@ if (isset($_GET['logout']) || isset($_GET['expired'])) {
                 })
                 .then(function(res) {
                     if (res.ok) {
-                        const target = ['SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPCIONIST', 'ADMIN', '1'].includes(role)
+                        const target = ['SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPTIONIST', 'ADMIN', '1'].includes(role)
                             ? basePath + '/admin/dashboard'
                             : basePath + '/app/dashboard';
                         window.location.href = target;
