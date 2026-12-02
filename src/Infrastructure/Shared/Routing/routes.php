@@ -40,6 +40,8 @@ use App\Infrastructure\Inventory\Http\AdminInventoryCatalogsController;
 use App\Infrastructure\Billing\Http\GetClientPaymentsController;
 use App\Infrastructure\Loyalty\Http\GetLoyaltyStatusController;
 use App\Infrastructure\Loyalty\Http\AdminLoyaltyController;
+use App\Infrastructure\Media\Http\AdminMediaController;
+use App\Infrastructure\Catalog\Http\PublicProductsController;
 use App\Infrastructure\Shared\Errors\GlobalExceptionHandler;
 
 /** @var Router $router */
@@ -240,4 +242,23 @@ $router->group('/api/v1/admin/loyalty', function(Router $r) {
     $r->get('/tiers', [AdminLoyaltyController::class, 'listTiers']);
     $r->post('/tiers', [AdminLoyaltyController::class, 'createTier']);
     $r->put('/tiers/{id}', [AdminLoyaltyController::class, 'updateTier']);
+}, [AuthMiddleware::class]);
+
+// --- RUTAS PÚBLICAS DE PRODUCTOS (PWA + LANDING) ---
+$router->get('/api/v1/catalog/products', [PublicProductsController::class, 'list']);
+$router->get('/api/v1/catalog/products/{id}', [PublicProductsController::class, 'show']);
+
+// --- RUTAS ADMIN DE MULTIMEDIA Y RECOMENDACIONES ---
+$router->group('/api/v1/admin/media', function(Router $r) {
+    $r->get('/{ownerType}/{ownerId}', [AdminMediaController::class, 'list']);
+    $r->post('/{ownerType}/{ownerId}', [AdminMediaController::class, 'upload']);
+    $r->patch('/{ownerType}/{ownerId}/reorder', [AdminMediaController::class, 'reorder']);
+    $r->patch('/{mediaId}/cover', [AdminMediaController::class, 'setCover']);
+    $r->delete('/{mediaId}', [AdminMediaController::class, 'delete'], [DeletePermissionMiddleware::class]);
+}, [AuthMiddleware::class]);
+
+$router->group('/api/v1/admin/catalog/services/{id}/recommendations', function(Router $r) {
+    $r->get('', [AdminMediaController::class, 'listRecommendations']);
+    $r->post('', [AdminMediaController::class, 'upsertRecommendation']);
+    $r->delete('/{productId}', [AdminMediaController::class, 'removeRecommendation'], [DeletePermissionMiddleware::class]);
 }, [AuthMiddleware::class]);

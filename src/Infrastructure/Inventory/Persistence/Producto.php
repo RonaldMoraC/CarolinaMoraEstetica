@@ -263,5 +263,55 @@ class Producto
             'movimientos_hoy' => (int)($sqlMovsHoy['hoy'] ?? 0)
         ];
     }
+
+    /**
+     * Catálogo público seguro para clientes (PWA / Landing).
+     * Omite cost_price, supplier_id y datos internos administrativos.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function obtenerCatalogoPublico(?string $busqueda = null, ?int $categoriaId = null): array
+    {
+        [$where, $params] = $this->buildFilterWhere($busqueda, $categoriaId, null, false);
+
+        $sql = "SELECT p.id, p.name, p.description, p.unit_price, p.current_stock,
+                       p.category_id, c.name AS categoria_nombre, b.name AS marca_nombre
+                FROM product p
+                LEFT JOIN product_category c ON p.category_id = c.id
+                LEFT JOIN product_brand b ON p.brand_id = b.id
+                WHERE 1=1{$where}
+                ORDER BY p.current_stock DESC, p.name ASC";
+
+        $stmt = $this->db->prepare($sql);
+        foreach ($params as $idx => $val) {
+            $stmt->bindValue($idx + 1, $val, is_int($val) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+        $stmt->execute();
+
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Detalle público seguro de un producto activo.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function obtenerDetallePublico(int $id): ?array
+    {
+        $sql = "SELECT p.id, p.name, p.description, p.unit_price, p.current_stock,
+                       p.category_id, c.name AS categoria_nombre, b.name AS marca_nombre
+                FROM product p
+                LEFT JOIN product_category c ON p.category_id = c.id
+                LEFT JOIN product_brand b ON p.brand_id = b.id
+                WHERE p.id = :id AND p.is_active = 1
+                LIMIT 1";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->bindValue(':id', $id, PDO::PARAM_INT);
+        $stmt->execute();
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return $row !== false ? $row : null;
+    }
 }
 

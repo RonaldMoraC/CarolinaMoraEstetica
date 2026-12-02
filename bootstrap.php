@@ -197,7 +197,10 @@ $lazyContainer = new class($logFilePath, $isProduction) {
                 new \App\Infrastructure\IAM\Persistence\PdoUserRepository($this->getPdo()),
 
             \App\Infrastructure\Catalog\Persistence\PdoServiceRepository::class =>
-                new \App\Infrastructure\Catalog\Persistence\PdoServiceRepository($this->getPdo()),
+                new \App\Infrastructure\Catalog\Persistence\PdoServiceRepository(
+                    $this->getPdo(),
+                    $this->get(\App\Domain\Media\Repositories\MediaRepositoryInterface::class)
+                ),
 
             \App\Infrastructure\Catalog\Persistence\PdoPromotionRepository::class =>
                 new \App\Infrastructure\Catalog\Persistence\PdoPromotionRepository($this->getPdo()),
@@ -709,6 +712,63 @@ $lazyContainer = new class($logFilePath, $isProduction) {
             \App\Infrastructure\Inventory\Http\AdminInventoryCatalogsController::class =>
                 new \App\Infrastructure\Inventory\Http\AdminInventoryCatalogsController(
                     $this->get(\App\Application\Inventory\ManageCatalogs\ManageInventoryCatalogsUseCase::class)
+                ),
+
+            // ── Media (Carrusel Fotos/Videos + Recomendaciones) ─────────
+            \App\Infrastructure\Media\Storage\LocalMediaStorage::class =>
+                new \App\Infrastructure\Media\Storage\LocalMediaStorage(),
+
+            \App\Infrastructure\Media\Persistence\PdoMediaRepository::class =>
+                new \App\Infrastructure\Media\Persistence\PdoMediaRepository($this->getPdo()),
+
+            \App\Domain\Media\Repositories\MediaStorageInterface::class =>
+                $this->get(\App\Infrastructure\Media\Storage\LocalMediaStorage::class),
+
+            \App\Domain\Media\Repositories\MediaRepositoryInterface::class =>
+                $this->get(\App\Infrastructure\Media\Persistence\PdoMediaRepository::class),
+
+            \App\Infrastructure\Inventory\Persistence\Producto::class =>
+                new \App\Infrastructure\Inventory\Persistence\Producto($this->getPdo()),
+
+            \App\Application\Media\UploadMediaUseCase::class =>
+                new \App\Application\Media\UploadMediaUseCase(
+                    $this->get(\App\Domain\Media\Repositories\MediaRepositoryInterface::class),
+                    $this->get(\App\Domain\Media\Repositories\MediaStorageInterface::class),
+                    $this->get(\App\Infrastructure\Shared\Audit\SystemAuditLogRepository::class)
+                ),
+
+            \App\Application\Media\AttachExternalMediaUseCase::class =>
+                new \App\Application\Media\AttachExternalMediaUseCase(
+                    $this->get(\App\Domain\Media\Repositories\MediaRepositoryInterface::class),
+                    $this->get(\App\Domain\Media\Repositories\MediaStorageInterface::class),
+                    $this->get(\App\Infrastructure\Shared\Audit\SystemAuditLogRepository::class)
+                ),
+
+            \App\Application\Media\ManageMediaGalleryUseCase::class =>
+                new \App\Application\Media\ManageMediaGalleryUseCase(
+                    $this->get(\App\Domain\Media\Repositories\MediaRepositoryInterface::class),
+                    $this->get(\App\Domain\Media\Repositories\MediaStorageInterface::class),
+                    $this->get(\App\Infrastructure\Shared\Audit\SystemAuditLogRepository::class)
+                ),
+
+            \App\Application\Media\ManageServiceRecommendationsUseCase::class =>
+                new \App\Application\Media\ManageServiceRecommendationsUseCase(
+                    $this->get(\App\Domain\Media\Repositories\MediaRepositoryInterface::class),
+                    $this->get(\App\Infrastructure\Shared\Audit\SystemAuditLogRepository::class)
+                ),
+
+            \App\Infrastructure\Media\Http\AdminMediaController::class =>
+                new \App\Infrastructure\Media\Http\AdminMediaController(
+                    $this->get(\App\Application\Media\UploadMediaUseCase::class),
+                    $this->get(\App\Application\Media\AttachExternalMediaUseCase::class),
+                    $this->get(\App\Application\Media\ManageMediaGalleryUseCase::class),
+                    $this->get(\App\Application\Media\ManageServiceRecommendationsUseCase::class)
+                ),
+
+            \App\Infrastructure\Catalog\Http\PublicProductsController::class =>
+                new \App\Infrastructure\Catalog\Http\PublicProductsController(
+                    $this->get(\App\Infrastructure\Inventory\Persistence\Producto::class),
+                    $this->get(\App\Domain\Media\Repositories\MediaRepositoryInterface::class)
                 ),
 
             \App\Infrastructure\Integration\WhatsApp\Http\WhatsAppWebhookController::class =>

@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace App\Infrastructure\Catalog\Persistence;
 
 use App\Domain\Catalog\Repositories\ServiceRepositoryInterface;
+use App\Domain\Media\Repositories\MediaRepositoryInterface;
+use App\Domain\Media\ValueObjects\MediaOwnerType;
 use PDO;
 
 /**
@@ -20,12 +22,10 @@ use PDO;
  */
 final class PdoServiceRepository implements ServiceRepositoryInterface
 {
-    private PDO $pdo;
-
-    public function __construct(PDO $pdo)
-    {
-        $this->pdo = $pdo;
-    }
+    public function __construct(
+        private readonly PDO $pdo,
+        private readonly ?MediaRepositoryInterface $mediaRepository = null
+    ) {}
 
     // â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬
     //  CONSULTA PAGINADA CON FILTROS
@@ -153,9 +153,15 @@ final class PdoServiceRepository implements ServiceRepositoryInterface
                 ];
             }
 
+            $mediaCovers = $this->mediaRepository?->findCoversByOwnerIds(MediaOwnerType::SERVICE, $serviceIds) ?? [];
+
             foreach ($rows as &$row) {
                 $sid = (int) $row['service_id'];
+                $mediaInfo = $mediaCovers[$sid] ?? ['cover' => null, 'count' => 0, 'has_video' => false];
                 $row['professionals'] = $profsByService[$sid] ?? [];
+                $row['cover_media']   = $mediaInfo['cover'];
+                $row['media_count']   = $mediaInfo['count'];
+                $row['has_video']     = $mediaInfo['has_video'];
             }
             unset($row);
         }
@@ -235,7 +241,14 @@ final class PdoServiceRepository implements ServiceRepositoryInterface
         $stmt->execute();
         
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        return $row !== false ? $row : null;
+        if ($row === false) {
+            return null;
+        }
+
+        $row['media'] = $this->mediaRepository?->findByOwner(MediaOwnerType::SERVICE, $serviceId) ?? [];
+        $row['recommended_products'] = $this->mediaRepository?->getRecommendedProducts($serviceId) ?? [];
+
+        return $row;
     }
 
     /**
