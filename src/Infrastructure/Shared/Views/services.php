@@ -65,5 +65,14 @@ declare(strict_types=1);
                 </div>
             </div>
         </div>
+
+        <!-- Vitrina Dinámica de Galerías (Servicios & Productos desde BD) -->
+        <div id="landing-showcase" class="mt-20 pt-14 border-t border-slate-300 dark:border-slate-800 hidden">
+            <div class="text-center mb-10">
+                <span class="text-[10px] font-bold uppercase tracking-[0.25em] text-brand-gold">Resultados Reales &amp; Tienda</span>
+                <h3 class="text-2xl md:text-3xl font-bold text-slate-900 dark:text-white font-serif mt-2">Galería de Servicios y Productos</h3>
+            </div>
+            <div id="landing-showcase-grid" class="grid sm:grid-cols-2 lg:grid-cols-4 gap-6"></div>
+        </div>
     </div>
 </section>

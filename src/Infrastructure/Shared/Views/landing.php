@@ -376,6 +376,73 @@ declare(strict_types=1);
             if (typeof updateService === 'function') updateService('micropigmentacion');
 
             if (typeof renderLuxuryChart === 'function') renderLuxuryChart(isDark);
+
+            if (typeof loadLandingShowcase === 'function') loadLandingShowcase();
+        }
+    </script>
+    <script src="<?= \App\Infrastructure\Shared\Utils\AppPath::url('/assets/js/instagram-carousel.js') ?>"></script>
+    <script>
+        async function loadLandingShowcase() {
+            const box = document.getElementById('landing-showcase');
+            const grid = document.getElementById('landing-showcase-grid');
+            if (!box || !grid) return;
+            const base = getProjectBase();
+            try {
+                const [srvRes, prodRes] = await Promise.all([
+                    fetch(base + '/api/v1/catalog/services?per_page=8').then(r => r.json()).catch(() => ({})),
+                    fetch(base + '/api/v1/catalog/products').then(r => r.json()).catch(() => ({}))
+                ]);
+                const srvList = (srvRes.data || []).filter(s => s.cover_media).slice(0, 4).map(s => ({
+                    kind: 'service', id: s.service_id, title: s.name, price: s.base_price, cover: s.cover_media, count: s.media_count || 1
+                }));
+                const prodList = (prodRes.data || []).filter(p => p.cover_media).slice(0, 4).map(p => ({
+                    kind: 'product', id: p.id, title: p.name, price: p.unit_price, cover: p.cover_media, count: p.media_count || 1
+                }));
+                const items = [...srvList, ...prodList];
+                if (items.length === 0) return;
+
+                box.classList.remove('hidden');
+                grid.innerHTML = items.map(item => {
+                    const imgPath = item.cover.media_type === 'VIDEO' ? (item.cover.thumbnail_path || '') : item.cover.url_or_path;
+                    const imgUrl = window.InstagramCarousel ? window.InstagramCarousel.resolveMediaUrl(imgPath) : imgPath;
+                    const esc = (v) => { const d = document.createElement('div'); d.textContent = v || ''; return d.innerHTML; };
+                    return `
+                        <button type="button" data-kind="${item.kind}" data-id="${item.id}" class="landing-media-card text-left bg-white dark:bg-slate-900 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow hover:border-brand-gold transition">
+                            <div class="relative h-52 bg-slate-900">
+                                ${imgUrl ? `<img src="${esc(imgUrl)}" alt="${esc(item.title)}" class="w-full h-full object-cover" loading="lazy">` : ''}
+                                <span class="absolute top-2 right-2 bg-black/70 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">📷 ${item.count}</span>
+                            </div>
+                            <div class="p-3.5">
+                                <span class="text-[10px] uppercase tracking-wider font-bold text-brand-gold">${item.kind === 'service' ? 'Servicio' : 'Producto'}</span>
+                                <h4 class="font-bold text-sm text-slate-900 dark:text-white truncate mt-0.5">${esc(item.title)}</h4>
+                                <p class="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">$${Number(item.price || 0).toLocaleString('es-CO')}</p>
+                            </div>
+                        </button>
+                    `;
+                }).join('');
+
+                grid.querySelectorAll('.landing-media-card').forEach(btn => {
+                    btn.addEventListener('click', async () => {
+                        const kind = btn.getAttribute('data-kind');
+                        const id = btn.getAttribute('data-id');
+                        const ep = kind === 'service' ? `/api/v1/catalog/services/${id}` : `/api/v1/catalog/products/${id}`;
+                        const res = await fetch(base + ep).then(r => r.json());
+                        const detail = res.data || res;
+                        const media = Array.isArray(detail.media) ? detail.media : [];
+                        if (media.length === 0 || !window.InstagramCarousel) return;
+
+                        const modal = document.createElement('div');
+                        modal.className = 'fixed inset-0 z-[9999] bg-black/80 flex items-center justify-center p-4';
+                        modal.innerHTML = `<div class="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-4 relative"><button type="button" class="lm-close absolute top-3 right-3 text-slate-400 hover:text-white text-lg">✕</button><h4 class="font-bold text-base text-slate-900 dark:text-white mb-3 pr-6"></h4><div id="lm-carousel"></div></div>`;
+                        modal.querySelector('h4').textContent = detail.name || '';
+                        modal.querySelector('#lm-carousel').innerHTML = window.InstagramCarousel.renderHtml(media);
+                        document.body.appendChild(modal);
+                        window.InstagramCarousel.bind(modal.querySelector('#lm-carousel'), media);
+                        modal.querySelector('.lm-close').onclick = () => modal.remove();
+                        modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+                    });
+                });
+            } catch (_) {}
         }
     </script>
 </body>

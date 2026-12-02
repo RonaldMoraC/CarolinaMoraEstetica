@@ -44,10 +44,23 @@ ob_start();
     <!-- Category filters (dynamic from API) -->
     <div class="grid grid-cols-2 gap-2 mb-4" id="categoryFilters"></div>
 
+    <!-- Selector Servicios | Productos -->
+    <div class="flex bg-slate-100 dark:bg-white/5 rounded-xl p-1 mb-4" id="catalogModeTabs">
+        <button type="button" id="catalogTabServicios" class="tab-btn active flex-1 py-2.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-700 dark:text-white transition">
+            ✨ Servicios
+        </button>
+        <button type="button" id="catalogTabProductos" class="tab-btn flex-1 py-2.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400 transition">
+            🧴 Productos
+        </button>
+    </div>
+
     <!-- Service grid -->
     <div class="flex flex-col gap-3" id="servicesGrid">
         <!-- Spinner will be injected by JS -->
     </div>
+
+    <!-- Product grid -->
+    <div class="hidden flex-col gap-3" id="productsGrid"></div>
 </div>
 
 <!-- ────── SECTION: MIS CITAS ────── -->

@@ -182,7 +182,8 @@ $extraJS = $extraJS ?? '';
 
     <!-- ====== SCRIPTS ====== -->
     <!-- JS Modular del Panel Cliente -->
-    <script src="/CarolinaMoraEstetica/assets/js/app-client.js"></script>
+    <script src="<?= \App\Infrastructure\Shared\Utils\AppPath::url('/assets/js/instagram-carousel.js') ?>?v=<?= @filemtime(__DIR__ . '/../../assets/js/instagram-carousel.js') ?: '1' ?>"></script>
+    <script src="<?= \App\Infrastructure\Shared\Utils\AppPath::url('/assets/js/app-client.js') ?>?v=<?= @filemtime(__DIR__ . '/../../assets/js/app-client.js') ?: '1' ?>"></script>
 
     <!-- Dark mode & user name init -->
     <script>

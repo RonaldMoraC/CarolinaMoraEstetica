@@ -92,7 +92,7 @@ self.addEventListener('notificationclick', (event) => {
 });
 
 // ------------------------------------------------------------
-// 4. Mensajes desde el Hilo Principal (Notificaciones Locales)
+// 4. Mensajes desde el Hilo Principal (Notificaciones Locales y Caché Top)
 // ------------------------------------------------------------
 self.addEventListener('message', (event) => {
     if (!event.data) return;
@@ -101,4 +101,36 @@ self.addEventListener('message', (event) => {
         const { title, options } = event.data;
         self.registration.showNotification(title || 'Carolina Mora Estética', options || {});
     }
+
+    if (event.data.type === 'PRECACHE_TOP_MEDIA' && Array.isArray(event.data.urls)) {
+        event.waitUntil(
+            caches.open(CACHE_NAME).then((cache) => {
+                const safeUrls = event.data.urls.slice(0, 20).filter((u) => typeof u === 'string' && !u.endsWith('.mp4') && !u.endsWith('.webm'));
+                return Promise.allSettled(safeUrls.map((u) => cache.add(u)));
+            })
+        );
+    }
+});
+
+// ------------------------------------------------------------
+// 5. Estrategia Stale-While-Revalidate para Imágenes WebP/Thumbs (Skill 8)
+// ------------------------------------------------------------
+self.addEventListener('fetch', (event) => {
+    if (event.request.method !== 'GET') return;
+    const url = new URL(event.request.url);
+    const isLightMedia = url.pathname.includes('/storage/media/images/') || url.pathname.includes('/storage/media/thumbs/');
+    if (!isLightMedia) return;
+
+    event.respondWith(
+        caches.open(CACHE_NAME).then(async (cache) => {
+            const cached = await cache.match(event.request);
+            const networkFetch = fetch(event.request).then((res) => {
+                if (res && res.ok) {
+                    cache.put(event.request, res.clone());
+                }
+                return res;
+            }).catch(() => cached);
+            return cached || networkFetch;
+        })
+    );
 });

@@ -424,6 +424,9 @@ class CatalogView {
         this.branchesLoaded = false;
         // F-09: Cache en memoria para detalles de servicio — evita llamadas redundantes a la API
         this.serviceDetailsCache = {};
+        this.productsLoaded = false;
+        this.products = [];
+        this.catalogMode = 'services';
 
         this.SERVICE_ICONS = {
             cabello: '💇', unas: '💅', facial: '✨', cuidado: '🌿',
@@ -565,6 +568,18 @@ class CatalogView {
 
             this.render(services);
             this.catalogLoaded = true;
+            this.bindCatalogTabs();
+
+            // Skill 8: Precargar portadas WebP de los servicios más populares en Service Worker
+            if (navigator.serviceWorker && navigator.serviceWorker.controller && window.InstagramCarousel) {
+                const topUrls = services
+                    .filter(s => s.cover_media && s.cover_media.media_type === 'IMAGE')
+                    .slice(0, 12)
+                    .map(s => window.InstagramCarousel.resolveMediaUrl(s.cover_media.url_or_path));
+                if (topUrls.length > 0) {
+                    navigator.serviceWorker.controller.postMessage({ type: 'PRECACHE_TOP_MEDIA', urls: topUrls });
+                }
+            }
         } catch (error) {
             grid.innerHTML = '<p class="text-center text-red-400 py-8 text-sm">' + escapeHtml(error.message) + '</p>';
         }
@@ -941,8 +956,21 @@ class CatalogView {
             leftDiv.className = 'flex items-center gap-3';
 
             const iconDiv = document.createElement('div');
-            iconDiv.className = 'w-14 h-14 rounded-xl bg-slate-50 dark:bg-white/5 flex items-center justify-center text-2xl';
-            iconDiv.textContent = icon;
+            iconDiv.className = 'relative w-14 h-14 rounded-xl bg-slate-50 dark:bg-white/5 flex items-center justify-center text-2xl overflow-hidden flex-shrink-0';
+            if (service.cover_media && window.InstagramCarousel) {
+                const thumbPath = service.cover_media.media_type === 'VIDEO'
+                    ? (service.cover_media.thumbnail_path || '')
+                    : service.cover_media.url_or_path;
+                if (thumbPath) {
+                    const thumbUrl = window.InstagramCarousel.resolveMediaUrl(thumbPath);
+                    const badge = service.has_video ? '▶' : (service.media_count > 1 ? `📷${service.media_count}` : '');
+                    iconDiv.innerHTML = `<img src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(name)}" class="w-full h-full object-cover" loading="lazy">${badge ? `<span class="absolute bottom-0.5 right-0.5 bg-black/70 text-white text-[9px] font-bold px-1 rounded">${escapeHtml(badge)}</span>` : ''}`;
+                } else {
+                    iconDiv.textContent = icon;
+                }
+            } else {
+                iconDiv.textContent = icon;
+            }
 
             const infoDiv = document.createElement('div');
             infoDiv.className = 'flex-1 min-w-0';
@@ -1046,9 +1074,9 @@ class CatalogView {
         });
 
         try {
-            // F-09: Cache en memoria — reaperturas del mismo servicio son instantáneas
+            // F-09: Cache en memoria — siempre consultar detalle completo si aún no trae galería media[]
             let serviceData = this.serviceDetailsCache[id];
-            if (!serviceData) {
+            if (!serviceData || !Array.isArray(serviceData.media)) {
                 const result  = await this.api.get('/catalog/services/' + id);
                 serviceData   = result.data || result;
                 this.serviceDetailsCache[id] = serviceData;
@@ -1078,17 +1106,44 @@ class CatalogView {
                  </li>`
             ).join('');
 
-            // Actualiza el body del modal con el detalle enriquecido
-            this.modal.setBody(`
-                <!-- Hero Visual con gradiente por categoría -->
-                <div class="rounded-2xl mb-4 overflow-hidden relative" style="background: ${escapeHtml(gradient)}; min-height: 120px;">
+            const mediaItems = Array.isArray(serviceData.media) ? serviceData.media : [];
+            const recProducts = Array.isArray(serviceData.recommended_products) ? serviceData.recommended_products : [];
+            const heroHtml = (mediaItems.length > 0 && window.InstagramCarousel)
+                ? `<div id="serviceDetailCarousel">${window.InstagramCarousel.renderHtml(mediaItems)}</div>`
+                : `<div class="rounded-2xl mb-4 overflow-hidden relative" style="background: ${escapeHtml(gradient)}; min-height: 120px;">
                     <div class="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
                         <span class="text-5xl mb-2 drop-shadow-sm">${icon}</span>
                         <span class="inline-flex items-center gap-1.5 px-3 py-1 bg-white/20 backdrop-blur-sm rounded-full text-white text-xs font-semibold">
                             🏷️ ${escapeHtml(categoryLabel)}
                         </span>
                     </div>
-                </div>
+                </div>`;
+
+            const momentLabels = { BEFORE: 'Antes del servicio', AFTER: 'Post-cuidado', BOTH: 'Antes y Después' };
+            const recHtml = recProducts.length > 0
+                ? `<div class="mt-4 pt-3 border-t border-slate-200 dark:border-white/10">
+                        <h4 class="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-2.5">🧴 Productos Recomendados</h4>
+                        <div class="flex gap-2.5 overflow-x-auto pb-1">
+                            ${recProducts.map(rp => {
+                                const rpImg = rp.cover_media && window.InstagramCarousel
+                                    ? window.InstagramCarousel.resolveMediaUrl(rp.cover_media.thumbnail_path || rp.cover_media.url_or_path)
+                                    : '';
+                                return `
+                                    <button type="button" class="rec-prod-card flex-shrink-0 w-36 text-left bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl p-2 hover:border-brand-cyan transition" data-rec-product-id="${rp.product_id}">
+                                        ${rpImg ? `<img src="${escapeHtml(rpImg)}" alt="${escapeHtml(rp.name)}" class="w-full h-20 object-cover rounded-lg mb-1.5">` : `<div class="w-full h-20 rounded-lg bg-slate-100 dark:bg-white/10 flex items-center justify-center text-2xl mb-1.5">🧴</div>`}
+                                        <p class="text-[11px] font-bold text-slate-800 dark:text-white truncate">${escapeHtml(rp.name)}</p>
+                                        <p class="text-[10px] text-brand-cyan font-semibold">${escapeHtml(momentLabels[rp.usage_moment] || 'Recomendado')}</p>
+                                        <p class="text-[11px] font-extrabold text-brand-gold">$${Number(rp.unit_price || 0).toLocaleString('es-CO')}</p>
+                                    </button>
+                                `;
+                            }).join('')}
+                        </div>
+                   </div>`
+                : '';
+
+            // Actualiza el body del modal con el detalle enriquecido
+            this.modal.setBody(`
+                ${heroHtml}
 
                 <!-- Precio + Duración destacados (F-11) -->
                 <div class="flex items-center justify-between mb-4 px-1">
@@ -1139,7 +1194,17 @@ class CatalogView {
                     <h4 class="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-2.5">💡 Antes de tu cita</h4>
                     <ul class="space-y-1.5">${tipsHTML}</ul>
                 </div>
+                ${recHtml}
             `);
+
+            if (mediaItems.length > 0 && window.InstagramCarousel) {
+                window.InstagramCarousel.bind(document.getElementById('serviceDetailCarousel'), mediaItems);
+            }
+            document.querySelectorAll('.rec-prod-card[data-rec-product-id]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    this.showProductDetail(Number(btn.getAttribute('data-rec-product-id')));
+                });
+            });
 
             // Botones de acción en el footer
             this.modal.setButtons([
@@ -1875,6 +1940,156 @@ class CatalogView {
 
         } catch (error) {
             this.alerts.error(escapeHtml(error.message));
+        }
+    }
+
+    bindCatalogTabs() {
+        const tabSrv = document.getElementById('catalogTabServicios');
+        const tabProd = document.getElementById('catalogTabProductos');
+        if (!tabSrv || !tabProd || tabSrv.dataset.bound) return;
+        tabSrv.dataset.bound = '1';
+        tabProd.dataset.bound = '1';
+        tabSrv.addEventListener('click', () => this.switchCatalogTab('services'));
+        tabProd.addEventListener('click', () => this.switchCatalogTab('products'));
+    }
+
+    switchCatalogTab(mode) {
+        this.catalogMode = mode;
+        const tabSrv = document.getElementById('catalogTabServicios');
+        const tabProd = document.getElementById('catalogTabProductos');
+        const srvGrid = document.getElementById('servicesGrid');
+        const prodGrid = document.getElementById('productsGrid');
+        const catFilters = document.getElementById('categoryFilters');
+        const profFilters = document.getElementById('professionalFilters')?.parentElement;
+
+        const isProd = mode === 'products';
+        tabSrv?.classList.toggle('active', !isProd);
+        tabProd?.classList.toggle('active', isProd);
+        srvGrid?.classList.toggle('hidden', isProd);
+        if (prodGrid) {
+            prodGrid.classList.toggle('hidden', !isProd);
+            prodGrid.classList.toggle('flex', isProd);
+        }
+        catFilters?.classList.toggle('hidden', isProd);
+        profFilters?.classList.toggle('hidden', isProd);
+
+        if (isProd && !this.productsLoaded) {
+            this.loadProducts();
+        }
+    }
+
+    async loadProducts() {
+        const grid = document.getElementById('productsGrid');
+        if (!grid) return;
+        grid.innerHTML = '<div class="flex justify-center py-8"><div class="animate-spin rounded-full h-8 w-8 border-2 border-brand-cyan border-t-transparent"></div></div>';
+
+        try {
+            const result = await this.api.get('/catalog/products');
+            const products = Array.isArray(result) ? result : (result.data || []);
+            this.products = products;
+            this.productsLoaded = true;
+            this.renderProducts(products);
+        } catch (err) {
+            grid.innerHTML = `<p class="text-center text-red-400 py-8 text-sm">${escapeHtml(err.message)}</p>`;
+        }
+    }
+
+    renderProducts(products) {
+        const grid = document.getElementById('productsGrid');
+        if (!grid) return;
+        grid.innerHTML = '';
+
+        if (!products || products.length === 0) {
+            grid.innerHTML = '<p class="text-center text-slate-400 dark:text-slate-500 py-8 text-sm">No hay productos disponibles en este momento.</p>';
+            return;
+        }
+
+        products.forEach((p) => {
+            const card = document.createElement('article');
+            card.className = 'service-card bg-white dark:bg-white/5 rounded-2xl shadow-sm border border-slate-200 dark:border-white/10 p-4 flex items-center justify-between gap-3 cursor-pointer';
+            card.tabIndex = 0;
+
+            let thumbHtml = '<div class="w-14 h-14 rounded-xl bg-slate-50 dark:bg-white/5 flex items-center justify-center text-2xl flex-shrink-0">🧴</div>';
+            if (p.cover_media && window.InstagramCarousel) {
+                const path = p.cover_media.media_type === 'VIDEO' ? (p.cover_media.thumbnail_path || '') : p.cover_media.url_or_path;
+                if (path) {
+                    const url = window.InstagramCarousel.resolveMediaUrl(path);
+                    const badge = p.has_video ? '▶' : (p.media_count > 1 ? `📷${p.media_count}` : '');
+                    thumbHtml = `<div class="relative w-14 h-14 rounded-xl overflow-hidden flex-shrink-0"><img src="${escapeHtml(url)}" alt="${escapeHtml(p.name)}" class="w-full h-full object-cover" loading="lazy">${badge ? `<span class="absolute bottom-0.5 right-0.5 bg-black/70 text-white text-[9px] font-bold px-1 rounded">${escapeHtml(badge)}</span>` : ''}</div>`;
+                }
+            }
+
+            const stockBadge = p.current_stock > 0
+                ? `<span class="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-md">Disponible (${p.current_stock})</span>`
+                : `<span class="text-[10px] font-semibold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md">Bajo pedido</span>`;
+
+            card.innerHTML = `
+                <div class="flex items-center gap-3 min-w-0 flex-1">
+                    ${thumbHtml}
+                    <div class="min-w-0 flex-1">
+                        <h3 class="font-bold text-slate-900 dark:text-white text-sm truncate">${escapeHtml(p.name)}</h3>
+                        <div class="flex items-center gap-2 mt-1 flex-wrap">
+                            <span class="text-xs text-brand-gold font-bold">$${Number(p.unit_price || 0).toLocaleString('es-CO')}</span>
+                            ${stockBadge}
+                            ${p.marca_nombre ? `<span class="text-[11px] text-slate-400">${escapeHtml(p.marca_nombre)}</span>` : ''}
+                        </div>
+                    </div>
+                </div>
+                <span class="px-3 py-1.5 bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-xl whitespace-nowrap">Ver galería</span>
+            `;
+            card.addEventListener('click', () => this.showProductDetail(p.product_id || p.id));
+            grid.appendChild(card);
+        });
+    }
+
+    async showProductDetail(productId) {
+        this.modal.open({
+            title: 'Detalle del Producto',
+            body: '<div class="py-8 text-center text-xs text-slate-400">Cargando galería del producto...</div>',
+            buttons: [],
+            closeOnOverlay: true
+        });
+
+        try {
+            const res = await this.api.get('/catalog/products/' + productId);
+            const p = res.data || res;
+            const mediaItems = Array.isArray(p.media) ? p.media : [];
+            const carouselHtml = (mediaItems.length > 0 && window.InstagramCarousel)
+                ? `<div id="productDetailCarousel">${window.InstagramCarousel.renderHtml(mediaItems)}</div>`
+                : `<div class="rounded-2xl mb-4 h-36 bg-gradient-to-br from-slate-800 to-slate-900 flex flex-col items-center justify-center text-white"><span class="text-5xl mb-1">🧴</span><span class="text-xs opacity-80">${escapeHtml(p.categoria_nombre || 'Cuidado Estético')}</span></div>`;
+
+            this.modal.setTitle(escapeHtml(p.name));
+            this.modal.setBody(`
+                ${carouselHtml}
+                <div class="flex items-center justify-between mb-3 px-1">
+                    <div>
+                        <p class="text-[10px] text-slate-400 uppercase font-semibold">Precio</p>
+                        <p class="text-xl font-extrabold text-brand-gold">$${Number(p.unit_price || 0).toLocaleString('es-CO')}</p>
+                    </div>
+                    <div class="text-right">
+                        <p class="text-[10px] text-slate-400 uppercase font-semibold">Disponibilidad</p>
+                        <p class="text-sm font-bold ${p.current_stock > 0 ? 'text-emerald-500' : 'text-amber-500'}">${p.current_stock > 0 ? `${p.current_stock} unidades en sede` : 'Bajo pedido'}</p>
+                    </div>
+                </div>
+                <p class="text-sm text-slate-700 dark:text-slate-300 leading-relaxed mb-2">${escapeHtml(p.description || 'Producto profesional recomendado por Carolina Mora Estética.')}</p>
+            `);
+
+            if (mediaItems.length > 0 && window.InstagramCarousel) {
+                window.InstagramCarousel.bind(document.getElementById('productDetailCarousel'), mediaItems);
+            }
+
+            const waText = encodeURIComponent(`Hola! Me interesa el producto "${p.name}" ($${Number(p.unit_price || 0).toLocaleString('es-CO')}). ¿Me das más información?`);
+            this.modal.setButtons([
+                { label: '← Cerrar', class: 'px-4 py-2 bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-300 text-sm rounded-xl', close: true },
+                {
+                    label: '💬 Consultar / Apartar',
+                    class: 'px-4 py-2 bg-emerald-600 text-white font-semibold text-sm rounded-xl hover:bg-emerald-700',
+                    onClick: () => window.open(`https://wa.me/573218915292?text=${waText}`, '_blank'),
+                    close: false
+                }
+            ]);
+        } catch (err) {
+            this.modal.setBody(`<p class="text-sm text-red-500 py-4">${escapeHtml(err.message)}</p>`);
         }
     }
 }
