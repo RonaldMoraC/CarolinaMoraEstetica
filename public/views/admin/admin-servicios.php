@@ -396,6 +396,8 @@ ob_start();
                 <button type="submit" class="btn btn--primary" style="flex: 1;" id="btnGuardar">Guardar</button>
             </div>
         </form>
+        <div id="serviceMediaPanel"></div>
+        <div id="serviceRecommendationsPanel"></div>
     </aside>
 </div>
 
@@ -458,6 +460,13 @@ document.addEventListener('DOMContentLoaded', () => {
     let perPage = 15;
     let currentSearch = '';
     let editandoId = null;
+    if (window.AdminMediaManager) {
+        window.__serviceMediaMgr = new window.AdminMediaManager({ containerId: 'serviceMediaPanel', ownerType: 'service' });
+        window.__serviceMediaMgr.clear();
+    }
+    if (window.AdminRecommendationsManager) {
+        window.__serviceRecMgr = new window.AdminRecommendationsManager({ containerId: 'serviceRecommendationsPanel' });
+    }
 
     // ── Cargar datos al iniciar ─────────────────────────────────
     cargarCategorias(); // Cargar categorías primero
@@ -702,6 +711,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 document.getElementById('formTitle').textContent = 'Modificar Servicio';
                 document.getElementById('btnGuardar').textContent = 'Actualizar';
                 document.getElementById('nombre').focus();
+                if (window.__serviceMediaMgr) window.__serviceMediaMgr.setOwner('service', s.service_id);
+                if (window.__serviceRecMgr) window.__serviceRecMgr.setService(s.service_id);
                 
                 // Scroll suave al formulario para mejor UX
                 document.querySelector('.service-form-aside').scrollIntoView({ behavior: 'smooth' });
@@ -736,6 +747,8 @@ document.addEventListener('DOMContentLoaded', () => {
         editandoId = null;
         document.getElementById('formTitle').textContent = 'Agregar Nuevo Servicio';
         document.getElementById('btnGuardar').textContent = 'Guardar';
+        if (window.__serviceMediaMgr) window.__serviceMediaMgr.clear();
+        if (window.__serviceRecMgr) window.__serviceRecMgr.clear();
     };
 
     function escapeHtml(str) {

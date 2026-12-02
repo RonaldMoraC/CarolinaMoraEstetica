@@ -606,6 +606,7 @@ ob_start();
                            min="0" max="9999" oninput="clampInvField(this,0,9999,true)">
                 </div>
             </div>
+            <div id="productMediaPanel" style="margin-bottom: 16px;"></div>
             <div style="display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap;">
                 <button type="button" class="btn btn--outline" onclick="cerrarModalProducto()">Cancelar</button>
                 <button type="submit" class="btn btn--primary">Guardar Producto</button>
@@ -1102,6 +1103,10 @@ function abrirModalProducto() {
     document.getElementById('wrapper-is-active').style.display = 'none';
     document.getElementById('modalProductoTitulo').innerText = 'Nuevo Producto';
     document.getElementById('modalProducto').style.display = 'flex';
+    if (!window.__productMediaMgr && window.AdminMediaManager) {
+        window.__productMediaMgr = new window.AdminMediaManager({ containerId: 'productMediaPanel', ownerType: 'product' });
+    }
+    if (window.__productMediaMgr) window.__productMediaMgr.clear();
 }
 
 function cerrarModalProducto() {
@@ -1132,6 +1137,10 @@ function editarProducto(p) {
 
     document.getElementById('modalProductoTitulo').innerText = 'Editar Producto';
     document.getElementById('modalProducto').style.display = 'flex';
+    if (!window.__productMediaMgr && window.AdminMediaManager) {
+        window.__productMediaMgr = new window.AdminMediaManager({ containerId: 'productMediaPanel', ownerType: 'product' });
+    }
+    if (window.__productMediaMgr) window.__productMediaMgr.setOwner('product', p.id);
 }
 
 function clampInvField(input, min, max, integerOnly = false) {

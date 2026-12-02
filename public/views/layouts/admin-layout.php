@@ -274,6 +274,7 @@ $extraJS = $extraJS ?? '';
 
 <!-- JS Modular del Panel Admin (ApiClient, Store, Alerts, Modal) -->
 <script src="<?= \App\Infrastructure\Shared\Utils\AppPath::url('/assets/js/admin-app.js') ?>?v=<?= @filemtime(__DIR__ . '/../../assets/js/admin-app.js') ?: '1' ?>"></script>
+<script src="<?= \App\Infrastructure\Shared\Utils\AppPath::url('/assets/js/admin-media.js') ?>?v=<?= @filemtime(__DIR__ . '/../../assets/js/admin-media.js') ?: '1' ?>"></script>
 
 <!-- JS adicional de la vista -->
 <?php if (!empty($extraJS)): ?>
