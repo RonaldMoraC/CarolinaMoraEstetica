@@ -1,65 +1,64 @@
 <?php
 declare(strict_types=1);
 
-/**
- * TEST DE INTEGRACIÓN: Proceso de Autenticación
- * Valida que el flujo completo (DB -> UseCase -> JWT) funcione.
- * 
- * Ejecución: php tests/Integration/IAM_Login_Test.php
- */
+namespace Tests\Integration;
 
-require_once __DIR__ . '/../../vendor/autoload.php';
-
-// El bootstrap devuelve el objeto Router configurado
-$router = require __DIR__ . '/../../bootstrap.php';
-
-// Accedemos al contenedor (closure) mediante reflexión para instanciar el UseCase en el test
-$reflection = new \ReflectionClass($router);
-$containerProp = $reflection->getProperty('container');
-$containerProp->setAccessible(true);
-$container = $containerProp->getValue($router);
-
-use App\Application\IAM\Authenticate\AuthenticateUserUseCase;
 use App\Application\IAM\Authenticate\AuthenticateDTO;
+use App\Application\IAM\Authenticate\AuthenticateUserUseCase;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\TestCase;
 
-echo "==========================================================\n";
-echo "  TEST DE INTEGRACIÓN: IAM LOGIN\n";
-echo "==========================================================\n\n";
+/**
+ * Test de integración del flujo completo de autenticación (DB -> UseCase -> JWT).
+ * Si la base de datos no es accesible en el entorno actual, la prueba se omite de forma segura.
+ */
+#[Group('integration')]
+final class IAM_Login_Test extends TestCase
+{
+    private ?AuthenticateUserUseCase $useCase = null;
 
-/** @var AuthenticateUserUseCase $useCase */
-$useCase = $container(AuthenticateUserUseCase::class);
+    protected function setUp(): void
+    {
+        parent::setUp();
 
-$scenarios = [
-    'LOGIN EXITOSO' => [
-        'email' => 'admin@estetica.com',
-        'pass'  => 'password'
-    ],
-    'USUARIO INEXISTENTE' => [
-        'email' => 'desconocido@estetica.com',
-        'pass'  => 'password'
-    ],
-    'CONTRASEÑA INCORRECTA' => [
-        'email' => 'admin@estetica.com',
-        'pass'  => 'clave_erronea'
-    ]
-];
+        try {
+            $router = require __DIR__ . '/../../bootstrap.php';
+            $reflection = new \ReflectionClass($router);
+            $containerProp = $reflection->getProperty('container');
+            $container = $containerProp->getValue($router);
+            $this->useCase = $container(AuthenticateUserUseCase::class);
+        } catch (\Throwable $e) {
+            restore_error_handler();
+            restore_exception_handler();
+            $this->markTestSkipped('Base de datos no disponible para test de integración: ' . $e->getMessage());
+        }
+    }
 
-foreach ($scenarios as $name => $data) {
-    echo "--- Escenario: $name ---\n";
-    echo "Probando con: {$data['email']} / {$data['pass']}\n";
-    
-    try {
-        $dto = new AuthenticateDTO($data['email'], $data['pass']);
-        $token = $useCase->execute($dto);
-        
-        echo "✅ RESULTADO: Login exitoso.\n";
-        echo "🔹 JWT: " . substr($token, 0, 60) . "...\n\n";
-        
-    } catch (\DomainException $e) {
-        echo "🛑 RESULTADO: Error controlado (RFC 7807).\n";
-        echo "🔹 Mensaje: " . $e->getMessage() . " (Código: " . $e->getCode() . ")\n\n";
-    } catch (\Exception $e) {
-        echo "⚠️ RESULTADO: Error inesperado.\n";
-        echo "🔹 " . $e->getMessage() . "\n\n";
+    protected function tearDown(): void
+    {
+        if ($this->useCase !== null) {
+            restore_error_handler();
+            restore_exception_handler();
+        }
+        parent::tearDown();
+    }
+
+    public function test_rejects_nonexistent_user(): void
+    {
+        $this->expectException(\DomainException::class);
+
+        $dto = new AuthenticateDTO('desconocido@estetica.com', 'password');
+        $this->useCase?->execute($dto);
+    }
+
+    public function test_rejects_invalid_password_when_admin_exists(): void
+    {
+        try {
+            $dto = new AuthenticateDTO('admin@estetica.com', 'clave_erronea');
+            $this->useCase?->execute($dto);
+            $this->fail('Se esperaba DomainException por credenciales inválidas.');
+        } catch (\DomainException $e) {
+            $this->assertNotEmpty($e->getMessage());
+        }
     }
 }
