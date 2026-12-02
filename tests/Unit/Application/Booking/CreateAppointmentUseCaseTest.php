@@ -19,6 +19,30 @@ use PDOStatement;
 
 final class CreateAppointmentUseCaseTest extends TestCase
 {
+    private function mockClientAndProfessional(
+        PDO $pdo,
+        StaffingRepositoryInterface $staffingRepo,
+        array $trailingStatements = []
+    ): void {
+        $stmtCheckClient = $this->createMock(PDOStatement::class);
+        $stmtCheckClient->method('execute')->willReturn(true);
+        $stmtCheckClient->method('fetchColumn')->willReturn(1);
+
+        $stmtEnsureProfile = $this->createMock(PDOStatement::class);
+        $stmtEnsureProfile->method('execute')->willReturn(true);
+
+        $pdo->method('prepare')->willReturnOnConsecutiveCalls(
+            $stmtCheckClient,
+            $stmtEnsureProfile,
+            ...$trailingStatements
+        );
+
+        $staffingRepo->method('findProfessionalProfileById')->willReturn([
+            'professional_profile_id' => 10,
+            'operational_status'      => 'ACTIVE',
+        ]);
+    }
+
     public function test_rejects_appointment_when_there_is_a_conflicting_existing_booking(): void
     {
         $appointmentRepo = $this->createMock(AppointmentRepositoryInterface::class);
@@ -33,6 +57,7 @@ final class CreateAppointmentUseCaseTest extends TestCase
         $pdo->method('beginTransaction')->willReturn(true);
         $pdo->method('inTransaction')->willReturn(true);
         $pdo->method('rollBack')->willReturn(true);
+        $this->mockClientAndProfessional($pdo, $staffingRepo);
 
         $staffingRepo->method('lockProfessionalWorkSchedule')->willReturn([
             'work_schedule_id' => 1,
@@ -136,11 +161,11 @@ final class CreateAppointmentUseCaseTest extends TestCase
             'branch_name' => 'Carolina Mora Estética y SPA'
         ]);
 
-        $pdo->method('prepare')->willReturnOnConsecutiveCalls(
+        $this->mockClientAndProfessional($pdo, $staffingRepo, [
             $stmtClient,
             $stmtProf,
             $stmtBranch
-        );
+        ]);
 
         $notificationRepo->expects($this->once())
             ->method('enqueue')
@@ -241,6 +266,7 @@ final class CreateAppointmentUseCaseTest extends TestCase
         $staffingRepo = $this->createMock(StaffingRepositoryInterface::class);
         $auditService = new AuditService($this->createMock(AuditLogRepositoryInterface::class));
         $pdo = $this->createMock(PDO::class);
+        $this->mockClientAndProfessional($pdo, $staffingRepo);
 
         $serviceRepo->method('findById')->willReturn([
             'service_id' => 7,
@@ -273,6 +299,7 @@ final class CreateAppointmentUseCaseTest extends TestCase
         $staffingRepo = $this->createMock(StaffingRepositoryInterface::class);
         $auditService = new AuditService($this->createMock(AuditLogRepositoryInterface::class));
         $pdo = $this->createMock(PDO::class);
+        $this->mockClientAndProfessional($pdo, $staffingRepo);
 
         $serviceRepo->method('findById')->willReturn([
             'service_id' => 7,

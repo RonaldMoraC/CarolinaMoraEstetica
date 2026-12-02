@@ -117,7 +117,7 @@ class Appointment
         return in_array($this->appointmentStatus, self::CANCELABLE_STATUSES, true);
     }
 
-    public function cancel(string $reason = null): void
+    public function cancel(?string $reason = null): void
     {
         if (!$this->canBeCancelled()) {
             throw new \DomainException("La cita #{$this->appointmentId} no puede ser cancelada. Estado actual: '{$this->appointmentStatus}'.");
