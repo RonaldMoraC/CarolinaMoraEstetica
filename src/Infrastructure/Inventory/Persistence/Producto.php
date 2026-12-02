@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace App\Domain\Inventory\Model;
+namespace App\Infrastructure\Inventory\Persistence;
 
 use PDO;
 use Exception;

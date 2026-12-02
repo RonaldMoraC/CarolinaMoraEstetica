@@ -3,8 +3,8 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Inventory\Http;
 
-use App\Domain\Inventory\Model\Producto;
-use App\Domain\Inventory\Model\MovimientoInventario;
+use App\Infrastructure\Inventory\Persistence\Producto;
+use App\Infrastructure\Inventory\Persistence\MovimientoInventario;
 use App\Application\Inventory\ProductSaleService;
 use App\Domain\Inventory\Exceptions\InsufficientStockException;
 use App\Infrastructure\Shared\Errors\GlobalExceptionHandler;
