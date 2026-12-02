@@ -6,7 +6,7 @@ Plataforma Web Progresiva (PWA) diseñada bajo los principios de Arquitectura Li
 Este software ha sido desarrollado para automatizar los procesos de "Carolina Mora Estética", permitiendo una separación clara entre la lógica de dominio, la capa de aplicación y la infraestructura. Es un sistema orientado a servicios (API-First) que garantiza escalabilidad, seguridad y una experiencia de usuario fluida.
 
 🛠 Stack Tecnológico
-Backend: PHP 8.2+ (Nativo, PSR-4 Autoloading)
+Backend: PHP 8.4.28  (Nativo, PSR-4 Autoloading)
 
 Base de Datos: MySQL (InnoDB)
 
@@ -24,11 +24,18 @@ SUPER_ADMIN: Acceso total a analíticas, gestión de usuarios, horarios y config
 CLIENT: Acceso a perfil personal, historial de citas y reserva de servicios.
 
 📁 Estructura del Proyecto
-/src                # Lógica de negocio (Core, Aplicación, Infraestructura)
-/public             # Punto de entrada y Vistas (HTML/PHP)
-/database           # Migraciones y Seeders
-/docs               # Documentación técnica detallada
-/vendor             # Dependencias de Composer
+CarolinaMoraEstetica/
+├── database/               # Scripts SQL y estructura de tablas relacionales (InnoDB)
+├── docs/                   # Documentación técnica (excluida del paquete de producción)
+├── logs/                   # Registros locales de ejecución y depuración
+├── public/                 # Punto de entrada web, assets (CSS, JS, imágenes) y vistas
+├── src/                    # Código fuente principal bajo arquitectura por capas
+│   ├── Application/       # Casos de uso (Billing, Booking, Catalog, IAM, Inventory,etc)
+│   ├── Domain/             # Entidades, repositorios, eventos y reglas de negocio
+│   └── Infrastructure/     # Persistencia MariaDB/PDO, enrutamiento, seguridad y vistas
+├── tests/                  # Pruebas unitarias e integración (excluida en producción)
+└── vendor/                 # Dependencias gestionadas por Composer (autoloading)
+
 
 📦 Instalación y Configuración
 Clonar el repositorio:
