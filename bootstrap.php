@@ -476,8 +476,7 @@ $lazyContainer = new class($logFilePath, $isProduction) {
 
             \App\Infrastructure\IAM\Http\LogoutController::class =>
                 new \App\Infrastructure\IAM\Http\LogoutController(
-                    $this->get(\App\Application\IAM\Logout\LogoutUserUseCase::class),
-                    $this->getSecurityJwtTokenManager()
+                    $this->get(\App\Application\IAM\Logout\LogoutUserUseCase::class)
                 ),
 
             \App\Infrastructure\IAM\Http\UserController::class =>

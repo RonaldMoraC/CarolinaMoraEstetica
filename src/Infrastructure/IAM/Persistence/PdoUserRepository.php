@@ -18,16 +18,12 @@ use PDO;
  */
 final class PdoUserRepository implements UserRepositoryInterface
 {
-    private PDO $pdo;
-
-    public function __construct(PDO $pdo)
-    {
-        $this->pdo = $pdo;
-    }
+    public function __construct(private readonly PDO $pdo) {}
 
     /**
      * Busca un usuario por su email para el proceso de autenticación.
      */
+    #[\Override]
     public function findByEmail(Email $email): ?User
     {
         $sql = "SELECT u.user_id, u.email, u.password_hash, u.auth_phone, u.first_name, u.last_name, u.account_status, r.role_code
@@ -48,6 +44,7 @@ final class PdoUserRepository implements UserRepositoryInterface
     /**
      * Busca un usuario por su número de teléfono.
      */
+    #[\Override]
     public function findByPhone(string $phone): ?User
     {
         $sql = "SELECT u.user_id, u.email, u.password_hash, u.auth_phone, u.first_name, u.last_name, u.account_status, r.role_code 
@@ -68,6 +65,7 @@ final class PdoUserRepository implements UserRepositoryInterface
     /**
      * Busca un usuario por su ID.
      */
+    #[\Override]
     public function findById(int $userId): ?User
     {
         $sql = "SELECT u.user_id, u.email, u.password_hash, u.auth_phone, u.first_name, u.last_name, u.account_status, r.role_code 
@@ -91,6 +89,7 @@ final class PdoUserRepository implements UserRepositoryInterface
      * @param array<string, mixed> $data Los datos del usuario a guardar.
      * @return int El ID del usuario recién creado.
      */
+    #[\Override]
     public function save(array $data): int
     {
         $sql = "INSERT INTO `user` (email, password_hash, auth_phone, first_name, last_name, account_status)

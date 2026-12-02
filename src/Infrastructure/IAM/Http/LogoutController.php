@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace App\Infrastructure\IAM\Http;
 
 use App\Application\IAM\Logout\LogoutUserUseCase;
-use App\Infrastructure\Shared\Security\JwtTokenManager;
 use App\Infrastructure\Shared\Helpers\ResponseHelper;
 use App\Infrastructure\Shared\Errors\GlobalExceptionHandler;
 use Exception;
@@ -18,8 +17,7 @@ use Exception;
 class LogoutController
 {
     public function __construct(
-        private readonly LogoutUserUseCase $logoutUserUseCase,
-        private readonly JwtTokenManager $jwtTokenManager
+        private readonly LogoutUserUseCase $logoutUserUseCase
     ) {}
 
     public function handle(array $params): void

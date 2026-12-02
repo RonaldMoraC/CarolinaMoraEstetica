@@ -6,7 +6,6 @@ namespace App\Application\IAM\ManageServices;
 use App\Domain\Staffing\Repositories\StaffingRepositoryInterface;
 use App\Domain\Catalog\Repositories\ServiceRepositoryInterface;
 use App\Infrastructure\Shared\Audit\SystemAuditLogRepository;
-use App\Infrastructure\Shared\Errors\Exceptions\NotFoundException;
 use App\Domain\Shared\Exceptions\DomainException;
 
 /**
