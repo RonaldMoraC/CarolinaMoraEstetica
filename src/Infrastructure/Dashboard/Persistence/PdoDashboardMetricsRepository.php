@@ -26,8 +26,9 @@ final class PdoDashboardMetricsRepository implements DashboardMetricsRepositoryI
     {
         $sql = "SELECT COALESCE(SUM(a.final_price), 0.00)
                 FROM appointment a
+                JOIN appointment_status st ON a.status_id = st.status_id
                 WHERE DATE_FORMAT(a.scheduled_timestamp, '%Y-%m') = :month
-                  AND a.appointment_status IN ('COMPLETED', 'IN_PROGRESS', 'CONFIRMED', 'PENDING')";
+                  AND st.status_code IN ('COMPLETED', 'IN_PROGRESS', 'CONFIRMED', 'PENDING')";
         $stmt = $this->pdo->prepare($sql);
         $stmt->bindValue(':month', $month, PDO::PARAM_STR);
         $stmt->execute();
@@ -42,8 +43,9 @@ final class PdoDashboardMetricsRepository implements DashboardMetricsRepositoryI
     {
         $sql = "SELECT COALESCE(SUM(a.final_price), 0.00)
                 FROM appointment a
+                JOIN appointment_status st ON a.status_id = st.status_id
                 WHERE DATE_FORMAT(a.scheduled_timestamp, '%Y-%m') = :prev_month
-                  AND a.appointment_status IN ('COMPLETED', 'IN_PROGRESS', 'CONFIRMED', 'PENDING')";
+                  AND st.status_code IN ('COMPLETED', 'IN_PROGRESS', 'CONFIRMED', 'PENDING')";
         $stmt = $this->pdo->prepare($sql);
         $stmt->bindValue(':prev_month', $prevMonth, PDO::PARAM_STR);
         $stmt->execute();
@@ -73,8 +75,9 @@ final class PdoDashboardMetricsRepository implements DashboardMetricsRepositoryI
     {
         $sql = "SELECT COUNT(a.appointment_id)
                 FROM appointment a
+                JOIN appointment_status st ON a.status_id = st.status_id
                 WHERE DATE_FORMAT(a.scheduled_timestamp, '%Y-%m') = :month
-                  AND a.appointment_status IN ('COMPLETED', 'IN_PROGRESS', 'CONFIRMED')";
+                  AND st.status_code IN ('COMPLETED', 'IN_PROGRESS', 'CONFIRMED')";
         $stmt = $this->pdo->prepare($sql);
         $stmt->bindValue(':month', $month, PDO::PARAM_STR);
         $stmt->execute();
@@ -109,7 +112,8 @@ final class PdoDashboardMetricsRepository implements DashboardMetricsRepositoryI
     {
         $sql = "SELECT COUNT(DISTINCT a.client_profile_id)
                 FROM appointment a
-                WHERE a.appointment_status IN ('COMPLETED', 'CONFIRMED')
+                JOIN appointment_status st ON a.status_id = st.status_id
+                WHERE st.status_code IN ('COMPLETED', 'CONFIRMED')
                 GROUP BY a.client_profile_id
                 HAVING COUNT(a.appointment_id) >= 2";
         $stmt = $this->pdo->query($sql);
@@ -146,12 +150,13 @@ final class PdoDashboardMetricsRepository implements DashboardMetricsRepositoryI
         $sql = "SELECT
                     a.appointment_id,
                     a.scheduled_timestamp,
-                    a.appointment_status,
+                    st.status_code as appointment_status,
                     CONCAT(u_cli.first_name, ' ', u_cli.last_name) as client_name,
                     s.name as service_name,
                     CONCAT(u_prof.first_name, ' ', u_prof.last_name) as professional_name,
                     DATE_FORMAT(a.scheduled_timestamp, '%H:%i') as time
                 FROM appointment a
+                LEFT JOIN appointment_status st ON a.status_id = st.status_id
                 LEFT JOIN user u_cli ON a.client_profile_id = u_cli.user_id
                 LEFT JOIN professional_profile pp ON a.professional_profile_id = pp.professional_profile_id
                 LEFT JOIN user u_prof ON pp.professional_profile_id = u_prof.user_id
@@ -176,13 +181,14 @@ final class PdoDashboardMetricsRepository implements DashboardMetricsRepositoryI
         $startDate = $this->calculateStartDate($period);
 
         $sql = "SELECT
-                    COALESCE(SUM(final_price), 0) as revenue,
-                    COUNT(appointment_id) as total_appointments,
-                    COUNT(DISTINCT client_profile_id) as unique_clients,
-                    SUM(CASE WHEN appointment_status = 'NOSHOW' THEN 1 ELSE 0 END) as noshow_count,
-                    SUM(CASE WHEN appointment_status = 'CANCELLED' THEN 1 ELSE 0 END) as cancelled_count
-                FROM appointment
-                WHERE scheduled_timestamp >= :start";
+                    COALESCE(SUM(a.final_price), 0) as revenue,
+                    COUNT(a.appointment_id) as total_appointments,
+                    COUNT(DISTINCT a.client_profile_id) as unique_clients,
+                    SUM(CASE WHEN st.status_code = 'NOSHOW' THEN 1 ELSE 0 END) as noshow_count,
+                    SUM(CASE WHEN st.status_code = 'CANCELLED' THEN 1 ELSE 0 END) as cancelled_count
+                FROM appointment a
+                JOIN appointment_status st ON a.status_id = st.status_id
+                WHERE a.scheduled_timestamp >= :start";
 
         $stmt = $this->pdo->prepare($sql);
         $stmt->bindValue(':start', $startDate, PDO::PARAM_STR);
@@ -223,8 +229,9 @@ final class PdoDashboardMetricsRepository implements DashboardMetricsRepositoryI
     {
         $sql = "SELECT s.name, COUNT(a.appointment_id) as total_uses, SUM(a.final_price) as revenue
                 FROM appointment a
+                JOIN appointment_status st ON a.status_id = st.status_id
                 JOIN service s ON a.service_id = s.service_id
-                WHERE a.appointment_status = 'COMPLETED'
+                WHERE st.status_code = 'COMPLETED'
                 GROUP BY s.service_id
                 ORDER BY total_uses DESC
                 LIMIT 5";
@@ -244,7 +251,8 @@ final class PdoDashboardMetricsRepository implements DashboardMetricsRepositoryI
                 FROM professional_profile pp
                 JOIN user u ON pp.professional_profile_id = u.user_id
                 LEFT JOIN appointment a ON pp.professional_profile_id = a.professional_profile_id
-                    AND a.appointment_status = 'COMPLETED'
+                LEFT JOIN appointment_status st ON a.status_id = st.status_id
+                    AND st.status_code = 'COMPLETED'
                 GROUP BY pp.professional_profile_id
                 ORDER BY generated_revenue DESC";
 

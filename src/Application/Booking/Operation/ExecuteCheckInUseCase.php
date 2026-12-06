@@ -12,7 +12,7 @@ use App\Infrastructure\Shared\Errors\Exceptions\ConflictException;
 /**
  * ExecuteCheckInUseCase
  *
- * Orquesta la transición de una cita al estado 'IN_PROGRESS'.
+ * Orquesta la transición de una cita al estado 'CHECKED_IN'.
  * Cumple Skill 1 (Clean Code), Skill 9 (Auditoría) y TAREA 04.
  */
 class ExecuteCheckInUseCase
@@ -41,8 +41,8 @@ class ExecuteCheckInUseCase
             throw new NotFoundException("La cita #{$appointmentId} no fue encontrada.");
         }
 
-        // 2. Validar invariantes de estado
-        $currentStatus = $appointment->getAppointmentStatus();
+        // 2. Validar invariantes de estado (usando getStatusCode para catálogo)
+        $currentStatus = $appointment->getStatusCode();
 
         if (!in_array($currentStatus, ['PENDING', 'CONFIRMED'], true)) {
             throw new DomainException(
@@ -65,11 +65,13 @@ class ExecuteCheckInUseCase
                 entityId: $appointmentId,
                 oldValues: [
                     'appointment_id' => $appointment->getAppointmentId(),
-                    'status' => $appointment->getAppointmentStatus()
+                    'status' => $appointment->getStatusCode(),
+                    'status_id' => $appointment->getStatusId()
                 ],
                 newValues: [
                     'appointment_id' => $updatedAppointment?->getAppointmentId(),
-                    'status' => $updatedAppointment?->getAppointmentStatus()
+                    'status' => $updatedAppointment?->getStatusCode(),
+                    'status_id' => $updatedAppointment?->getStatusId()
                 ]
             );
         }

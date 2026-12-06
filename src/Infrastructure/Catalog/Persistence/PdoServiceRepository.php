@@ -118,10 +118,10 @@ final class PdoServiceRepository implements ServiceRepositoryInterface
         // Skill 12 — Eager Loading de profesionales asociados (sin N+1)
         if (!empty($rows)) {
             $serviceIds = array_map(static fn(array $r) => (int) $r['service_id'], $rows);
-            $placeholders = implode(',', array_fill(0, count($serviceIds), '?'));
+            $placeholders = implode(',', array_map(fn($i) => ":sid$i", range(0, count($serviceIds) - 1)));
 
             $profSql = "
-                SELECT 
+                SELECT
                     ps.service_id,
                     pp.professional_profile_id,
                     u.first_name,
@@ -136,8 +136,8 @@ final class PdoServiceRepository implements ServiceRepositoryInterface
             ";
 
             $profStmt = $this->pdo->prepare($profSql);
-            foreach ($serviceIds as $idx => $sid) {
-                $profStmt->bindValue($idx + 1, $sid, PDO::PARAM_INT);
+            foreach ($serviceIds as $index => $sid) {
+                $profStmt->bindValue(":sid$index", $sid, PDO::PARAM_INT);
             }
             $profStmt->execute();
 

@@ -98,7 +98,7 @@ final class PdoMediaRepository implements MediaRepositoryInterface
         }
 
         $uniqueIds    = array_values(array_unique(array_map('intval', $ownerIds)));
-        $placeholders = implode(',', array_fill(0, count($uniqueIds), '?'));
+        $placeholders = implode(',', array_map(fn($i) => ":oid$i", range(0, count($uniqueIds) - 1)));
         $meta         = $this->ownerMeta($ownerType);
 
         $sql = "
@@ -118,8 +118,8 @@ final class PdoMediaRepository implements MediaRepositoryInterface
         ";
 
         $stmt = $this->pdo->prepare($sql);
-        foreach ($uniqueIds as $idx => $id) {
-            $stmt->bindValue($idx + 1, $id, PDO::PARAM_INT);
+        foreach ($uniqueIds as $index => $id) {
+            $stmt->bindValue(":oid$index", $id, PDO::PARAM_INT);
         }
         $stmt->execute();
 
@@ -312,7 +312,7 @@ final class PdoMediaRepository implements MediaRepositoryInterface
         }
 
         $uniqueIds    = array_values(array_unique(array_map('intval', $serviceIds)));
-        $placeholders = implode(',', array_fill(0, count($uniqueIds), '?'));
+        $placeholders = implode(',', array_map(fn($i) => ":sid$i", range(0, count($uniqueIds) - 1)));
 
         $sql = "
             SELECT
@@ -336,8 +336,8 @@ final class PdoMediaRepository implements MediaRepositoryInterface
         ";
 
         $stmt = $this->pdo->prepare($sql);
-        foreach ($uniqueIds as $idx => $sid) {
-            $stmt->bindValue($idx + 1, $sid, PDO::PARAM_INT);
+        foreach ($uniqueIds as $index => $sid) {
+            $stmt->bindValue(":sid$index", $sid, PDO::PARAM_INT);
         }
         $stmt->execute();
 

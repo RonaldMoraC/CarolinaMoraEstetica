@@ -42,9 +42,9 @@
                         class="w-full bg-white dark:bg-white/5 border border-slate-300 dark:border-white/10 p-4 text-sm rounded-sm focus:border-brand-gold outline-none transition-all dark:text-white" placeholder="García">
                 </div>
                 <div class="md:col-span-2">
-                    <label for="email" class="block text-[10px] uppercase tracking-widest text-slate-500 dark:text-slate-400 mb-2 font-bold">Email</label>
-                    <input type="email" id="email" required autocomplete="email" 
-                        class="w-full bg-white dark:bg-white/5 border border-slate-300 dark:border-white/10 p-4 text-sm rounded-sm focus:border-brand-gold outline-none transition-all dark:text-white" placeholder="ana@ejemplo.com">
+                    <label for="email" class="block text-[10px] uppercase tracking-widest text-slate-500 dark:text-slate-400 mb-2 font-bold">Email <span class="text-brand-gold/50">(opcional)</span></label>
+                    <input type="email" id="email" autocomplete="email"
+                        class="w-full bg-white dark:bg-white/5 border border-slate-300 dark:border-white/10 p-4 text-sm rounded-sm focus:border-brand-gold outline-none transition-all dark:text-white" placeholder="ana@ejemplo.com (opcional)">
                 </div>
                 <div>
                     <label for="phone" class="block text-[10px] uppercase tracking-widest text-slate-500 dark:text-slate-400 mb-2 font-bold">Teléfono</label>
@@ -146,7 +146,9 @@
                 return;
             }
 
-            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email.value.trim())) {
+            // Email es opcional, pero si se proporciona debe ser válido
+            const emailValue = fields.email.value.trim();
+            if (emailValue !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue)) {
                 fields.email.classList.add('border-red-500');
                 showError('El correo electrónico no tiene un formato válido.');
                 return;

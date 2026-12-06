@@ -117,7 +117,7 @@ final class PdoUserRepository implements UserRepositoryInterface
     {
         return new User(
             userId:         (int) $row['user_id'],
-            email:          new Email((string) ($row['email'] ?? '')),
+            email:          new Email($row['email'] ?? null),
             passwordHash:   new HashedPassword((string) ($row['password_hash'] ?? '')),
             authPhone:      (string) ($row['auth_phone'] ?? ''),
             firstName:      (string) ($row['first_name'] ?? ''),

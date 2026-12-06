@@ -7,10 +7,17 @@ namespace App\Application\Booking\CreateBooking;
  *
  * Transporta los datos de entrada del endpoint POST /api/v1/booking/appointments
  * desde la periferia HTTP hacia el caso de uso sin exponer la entidad de dominio.
+ *
+ * Soporta múltiples servicios por cita (N:M).
  */
 class CreateAppointmentDTO
 {
-    public int $serviceId;
+    /**
+     * @var int[] IDs de los servicios seleccionados para la cita.
+     * Mantenemos service_id por compatibilidad hacia atrás (primer servicio).
+     */
+    public array $serviceIds = [];
+    public int $serviceId = 0; // Compatibilidad: primer servicio del array
     public int $clientProfileId;
     public int $professionalProfileId;
     public int $branchId;
@@ -33,9 +40,11 @@ class CreateAppointmentDTO
         ?string $notes = null,
         string  $initialStatus = 'PENDING',
         ?float  $agreedPrice = null,
-        ?int    $actorId = null
+        ?int    $actorId = null,
+        array   $serviceIds = []
     ) {
         $this->serviceId = $serviceId;
+        $this->serviceIds = $serviceIds ?: [$serviceId];
         $this->clientProfileId = $clientProfileId;
         $this->professionalProfileId = $professionalProfileId;
         $this->branchId = $branchId;
@@ -46,5 +55,13 @@ class CreateAppointmentDTO
         $this->initialStatus = $initialStatus;
         $this->agreedPrice = $agreedPrice;
         $this->actorId = $actorId;
+    }
+
+    /**
+     * Verifica si la cita tiene múltiples servicios.
+     */
+    public function hasMultipleServices(): bool
+    {
+        return count($this->serviceIds) > 1;
     }
 }

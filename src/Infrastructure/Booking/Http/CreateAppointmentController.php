@@ -13,8 +13,10 @@ use App\Infrastructure\Shared\Helpers\ResponseHelper;
  * POST /api/v1/booking/appointments
  *
  * Permite a un cliente (PWA) o al personal administrativo / recepción
- * crear una nueva cita seleccionando cliente, servicio, profesional,
+ * crear una nueva cita seleccionando cliente, servicio(s), profesional,
  * sucursal, fecha y hora.
+ *
+ * Soporta múltiples servicios por cita (N:M).
  *
  * Cumple:
  *  - Skill 1  — strict_types, inyección por constructor
@@ -65,7 +67,24 @@ final class CreateAppointmentController
         }
 
         // Skill 10 — Casteo explícito defensivo
-        $serviceId = (int) ($body['service_id'] ?? 0);
+        // Soporta tanto service_id (legacy) como service_ids (nuevo array)
+        $serviceIds = [];
+        if (isset($body['service_ids']) && is_array($body['service_ids'])) {
+            foreach ($body['service_ids'] as $sid) {
+                $sid = (int) $sid;
+                if ($sid > 0) {
+                    $serviceIds[] = $sid;
+                }
+            }
+        }
+        // Fallback a service_id único para compatibilidad hacia atrás
+        if (empty($serviceIds)) {
+            $serviceId = (int) ($body['service_id'] ?? 0);
+            if ($serviceId > 0) {
+                $serviceIds[] = $serviceId;
+            }
+        }
+
         $professionalProfileId = (int) ($body['professional_profile_id'] ?? 0);
         $branchId = (int) ($body['branch_id'] ?? 1);
         $scheduledDate = trim((string) ($body['scheduled_date'] ?? ''));
@@ -103,9 +122,23 @@ final class CreateAppointmentController
             $agreedPrice = null;
         }
 
+        // Validar que al menos un servicio fue proporcionado
+        if (empty($serviceIds)) {
+            ResponseHelper::json(
+                statusCode: 422,
+                success: false,
+                message: 'Debe seleccionar al menos un servicio para la cita.',
+                data: []
+            );
+            return;
+        }
+
+        // Primer servicio para compatibilidad (DTO lo usa como serviceId principal)
+        $primaryServiceId = $serviceIds[0];
+
         try {
             $dto = new CreateAppointmentDTO(
-                serviceId: $serviceId,
+                serviceId: $primaryServiceId,
                 clientProfileId: $clientProfileId,
                 professionalProfileId: $professionalProfileId,
                 branchId: $branchId,
@@ -115,7 +148,8 @@ final class CreateAppointmentController
                 notes: $notes,
                 initialStatus: $initialStatus,
                 agreedPrice: $agreedPrice,
-                actorId: $authUserId
+                actorId: $authUserId,
+                serviceIds: $serviceIds
             );
 
             $result = $this->createUseCase->execute($dto);
@@ -148,10 +182,11 @@ final class CreateAppointmentController
                 data: []
             );
         } catch (\Throwable $e) {
+            error_log('Error en CreateAppointmentController: ' . $e->getMessage() . "\n" . $e->getTraceAsString());
             ResponseHelper::json(
                 statusCode: 500,
                 success: false,
-                message: 'Error interno al crear la cita.',
+                message: 'Error interno al crear la cita: ' . $e->getMessage(),
                 data: []
             );
         }

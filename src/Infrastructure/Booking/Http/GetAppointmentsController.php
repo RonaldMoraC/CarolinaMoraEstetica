@@ -62,6 +62,9 @@ final class GetAppointmentsController
                     $profIdParam !== null && $profIdParam > 0 ? $profIdParam : null
                 );
 
+                // Enriquecer citas con servicios (N:M)
+                $appointments = $this->enrichWithServices($appointments);
+
                 ResponseHelper::json(
                     statusCode: 200,
                     success: true,
@@ -96,6 +99,9 @@ final class GetAppointmentsController
                 $profIdParam !== null && $profIdParam > 0 ? $profIdParam : null
             );
 
+            // Enriquecer citas con servicios (N:M)
+            $appointments = $this->enrichWithServices($appointments);
+
             ResponseHelper::json(
                 statusCode: 200,
                 success: true,
@@ -110,5 +116,32 @@ final class GetAppointmentsController
                 data: []
             );
         }
+    }
+
+    /**
+     * Enriquece el array de citas con la información de servicios asociados.
+     *
+     * @param array<int, array> $appointments
+     * @return array<int, array>
+     */
+    private function enrichWithServices(array $appointments): array
+    {
+        foreach ($appointments as &$appointment) {
+            $appointmentId = $appointment['appointment_id'] ?? 0;
+            if ($appointmentId > 0) {
+                $services = $this->appointmentRepository->findServicesByAppointmentId($appointmentId);
+                if (!empty($services)) {
+                    $appointment['services'] = array_map(function ($s) {
+                        return [
+                            'service_id' => (int) $s['service_id'],
+                            'name' => $s['name'] ?? '',
+                            'duration_minutes' => (int) $s['duration_minutes'],
+                            'base_price' => (float) $s['base_price'],
+                        ];
+                    }, $services);
+                }
+            }
+        }
+        return $appointments;
     }
 }

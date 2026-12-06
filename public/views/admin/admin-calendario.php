@@ -118,6 +118,11 @@ ob_start();
         <div class="calendar-timeline" id="calendarTimeline">
             <!-- Headers generados por JS -->
         </div>
+        <!-- Hint para menú contextual -->
+        <div class="calendar-hint" style="margin-top: 8px; padding: 8px 12px; background: #fef3c7; border: 1px solid #fcd34d; border-radius: 6px; font-size: 0.8rem; color: #78350f; display: flex; align-items: center; gap: 8px;">
+            <span style="font-size: 1rem;">💡</span>
+            <span>Click derecho sobre una cita para ver acciones rápidas (Cancelar, Llegada, Finalizar, No Asistió, Ver Detalles)</span>
+        </div>
     </section>
 
     <!-- Panel de detalles -->
@@ -144,6 +149,9 @@ document.addEventListener('DOMContentLoaded', () => {
     let cacheClientesList = [];
     let cacheServiciosList = [];
     let cacheServiciosMap = {};
+    let cacheEstadosCita = []; // Catálogo dinámico de estados de cita
+    let cacheEstadosCitaMap = {};
+    let contextMenuUsed = false; // Track if user has used context menu
 
     function escapeHtml(str) {
         if (!str) return '';
@@ -188,6 +196,32 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } catch (e) {
             console.warn('No se pudieron cargar profesionales para el filtro', e);
+        }
+    }
+
+    async function cargarEstadosCita() {
+        try {
+            const res = await api.get('/booking/appointment-statuses');
+            if (res.success && res.data) {
+                cacheEstadosCita = res.data;
+                cacheEstadosCitaMap = {};
+                res.data.forEach(s => { cacheEstadosCitaMap[s.status_code] = s; });
+            }
+        } catch (e) {
+            console.warn('No se pudieron cargar estados de cita, usando fallback', e);
+            // Fallback estático por compatibilidad
+            cacheEstadosCita = [
+                { status_code: 'PENDING', label: 'Pendiente', color_hex: '#f59e0b', display_order: 1, blocks_schedule: false, is_final_state: false },
+                { status_code: 'CONFIRMED', label: 'Confirmada', color_hex: '#3b82f6', display_order: 2, blocks_schedule: true, is_final_state: false },
+                { status_code: 'CHECKED_IN', label: 'Registrada', color_hex: '#8b5cf6', display_order: 3, blocks_schedule: true, is_final_state: false },
+                { status_code: 'IN_PROGRESS', label: 'En Progreso', color_hex: '#ec4899', display_order: 4, blocks_schedule: true, is_final_state: false },
+                { status_code: 'COMPLETED', label: 'Completada', color_hex: '#22c55e', display_order: 5, blocks_schedule: true, is_final_state: true },
+                { status_code: 'RESCHEDULED', label: 'Reagendada', color_hex: '#06b6d4', display_order: 6, blocks_schedule: false, is_final_state: false },
+                { status_code: 'CANCELLED', label: 'Cancelada', color_hex: '#ef4444', display_order: 7, blocks_schedule: false, is_final_state: true },
+                { status_code: 'NOSHOW', label: 'No Asistió', color_hex: '#9ca3af', display_order: 8, blocks_schedule: false, is_final_state: true }
+            ];
+            cacheEstadosCitaMap = {};
+            cacheEstadosCita.forEach(s => { cacheEstadosCitaMap[s.status_code] = s; });
         }
     }
 
@@ -344,9 +378,17 @@ document.addEventListener('DOMContentLoaded', () => {
             block.appendChild(strong);
             block.appendChild(span);
 
+            // Click izquierdo: ver detalles
             block.addEventListener('click', (e) => {
                 e.stopPropagation();
                 verDetallesCita(cita);
+            });
+
+            // Click derecho: menú contextual con acciones según estado
+            block.addEventListener('contextmenu', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                mostrarMenuContextualCita(e, cita);
             });
 
             cell.appendChild(block);
@@ -368,15 +410,27 @@ document.addEventListener('DOMContentLoaded', () => {
         const panel = document.getElementById('contenidoDetalles');
         if (!panel) return;
 
-        const estadoBadge = cita.appointment_status === 'CONFIRMED' ? '<span class="badge badge--success">Confirmada</span>'
-                          : cita.appointment_status === 'COMPLETED' ? '<span class="badge badge--info">Completada</span>'
-                          : cita.appointment_status === 'CANCELLED' ? '<span class="badge badge--danger">Cancelada</span>'
-                          : `<span class="badge badge--warning">${escapeHtml(cita.appointment_status)}</span>`;
+        // Usar catálogo dinámico de estados
+        const estadoInfo = cacheEstadosCitaMap[cita.status_code] || { label: cita.status_code, color_hex: '#9ca3af' };
+        const estadoBadge = `<span class="badge" style="background: ${estadoInfo.color_hex}; color: white;">${escapeHtml(estadoInfo.label)}</span>`;
+
+        // Mostrar servicios - si hay múltiples, los mostramos en lista
+        let serviciosHtml = '';
+        if (cita.services && Array.isArray(cita.services) && cita.services.length > 0) {
+            serviciosHtml = `<div><strong>Servicios:</strong><ul style="margin: 4px 0; padding-left: 20px;">`;
+            cita.services.forEach(s => {
+                serviciosHtml += `<li>${escapeHtml(s.name)} (${s.duration_minutes} min - $${Number(s.base_price || 0).toLocaleString('es-CO')})</li>`;
+            });
+            serviciosHtml += `</ul></div>`;
+        } else if (cita.service_name) {
+            // Compatibilidad hacia atrás
+            serviciosHtml = `<div><strong>Servicio:</strong> ${escapeHtml(cita.service_name)}</div>`;
+        }
 
         panel.innerHTML = `
             <div style="text-align: left; display: flex; flex-direction: column; gap: 10px; font-size: 0.9rem;">
-                <div><strong>Servicio:</strong> ${escapeHtml(cita.service_name)}</div>
-                <div><strong>Categoría:</strong> ${escapeHtml(cita.service_category || 'General')}</div>
+                ${serviciosHtml}
+                ${cita.service_category ? `<div><strong>Categoría:</strong> ${escapeHtml(cita.service_category || 'General')}</div>` : ''}
                 <div><strong>Cliente:</strong> ${escapeHtml(cita.client_name)} <br><small class="text-muted">${escapeHtml(cita.client_phone || '')}</small></div>
                 <div><strong>Profesional:</strong> ${escapeHtml(cita.professional_name)}</div>
                 <div><strong>Fecha y Hora:</strong> ${escapeHtml(cita.scheduled_timestamp)}</div>
@@ -385,7 +439,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <div><strong>Estado:</strong> ${estadoBadge}</div>
                 ${cita.notes ? `<div><strong>Notas:</strong> ${escapeHtml(cita.notes)}</div>` : ''}
                 <div class="d-flex gap-1 mt-2">
-                    ${cita.appointment_status === 'CONFIRMED' ? `<button class="btn btn--danger btn--sm" onclick="cancelarCita(${cita.appointment_id})">Cancelar Cita</button>` : ''}
+                    ${cacheEstadosCitaMap[cita.status_code] && !cacheEstadosCitaMap[cita.status_code].is_final_state && (cacheEstadosCitaMap[cita.status_code].status_code === 'PENDING' || cacheEstadosCitaMap[cita.status_code].status_code === 'CONFIRMED') ? `<button class="btn btn--danger btn--sm" onclick="cancelarCita(${cita.appointment_id})">Cancelar Cita</button>` : ''}
                 </div>
             </div>
         `;
@@ -394,7 +448,7 @@ document.addEventListener('DOMContentLoaded', () => {
     window.cancelarCita = async function(citaId) {
         if (!confirm('¿Estás seguro de deseas cancelar esta cita?')) return;
         try {
-            const res = await api.post(`/booking/appointments/${citaId}/cancel`, { reason: 'Cancelada desde calendario administrativo' });
+            const res = await api.patch(`/booking/appointments/${citaId}/cancel`, { reason: 'Cancelada desde calendario administrativo' });
             if (res.success) {
                 alerts.success('Cita cancelada correctamente');
                 inicializarCalendario();
@@ -407,6 +461,191 @@ document.addEventListener('DOMContentLoaded', () => {
             alerts.error('Error de conexión al cancelar la cita');
         }
     };
+
+    window.checkInCita = async function(citaId) {
+        if (!confirm('¿Registrar la llegada del cliente?')) return;
+        try {
+            const res = await api.patch(`/booking/appointments/${citaId}/check-in`, {});
+            if (res.success) {
+                alerts.success('Cliente registrado. Atención iniciada.');
+                inicializarCalendario();
+                const panel = document.getElementById('contenidoDetalles');
+                if (panel) panel.innerHTML = '<p>Seleccione una cita en el calendario para inspeccionar sus detalles.</p>';
+            } else {
+                alerts.error(res.message || 'Error al registrar llegada');
+            }
+        } catch (e) {
+            alerts.error('Error de conexión al registrar llegada');
+        }
+    };
+
+    window.completarCita = async function(citaId) {
+        if (!confirm('¿Marcar el servicio como finalizado?')) return;
+        try {
+            const res = await api.patch(`/booking/appointments/${citaId}/complete`, {});
+            if (res.success) {
+                alerts.success('Servicio finalizado. Proceder al cobro en caja.');
+                inicializarCalendario();
+                const panel = document.getElementById('contenidoDetalles');
+                if (panel) panel.innerHTML = '<p>Seleccione una cita en el calendario para inspeccionar sus detalles.</p>';
+            } else {
+                alerts.error(res.message || 'Error al finalizar servicio');
+            }
+        } catch (e) {
+            alerts.error('Error de conexión al finalizar servicio');
+        }
+    };
+
+    window.marcarNoShowCita = async function(citaId) {
+        if (!confirm('¿Marcar esta cita como "No Asistió"?')) return;
+        try {
+            const res = await api.patch(`/booking/appointments/${citaId}/noshow`, { reason: 'Cliente no se presentó' });
+            if (res.success) {
+                alerts.success('Cita marcada como No Asistió.');
+                inicializarCalendario();
+                const panel = document.getElementById('contenidoDetalles');
+                if (panel) panel.innerHTML = '<p>Seleccione una cita en el calendario para inspeccionar sus detalles.</p>';
+            } else {
+                alerts.error(res.message || 'Error al marcar No Asistió');
+            }
+        } catch (e) {
+            alerts.error('Error de conexión al marcar No Asistió');
+        }
+    };
+
+    /**
+     * Menú contextual (click derecho) para acciones rápidas sobre una cita
+     * @param {MouseEvent} e - Evento del mouse
+     * @param {Object} cita - Objeto de la cita con datos completos
+     */
+    function mostrarMenuContextualCita(e, cita) {
+        // Eliminar menú existente si hay
+        const menuExistente = document.getElementById('contextMenuCita');
+        if (menuExistente) menuExistente.remove();
+
+        // Hide hint after first use
+        if (!contextMenuUsed) {
+            contextMenuUsed = true;
+            const hint = document.querySelector('.calendar-hint');
+            if (hint) {
+                hint.style.transition = 'opacity 0.3s ease';
+                hint.style.opacity = '0';
+                setTimeout(() => hint.remove(), 300);
+            }
+        }
+
+        const estadoInfo = cacheEstadosCitaMap[cita.status_code] || {
+            label: cita.status_code,
+            status_code: cita.status_code,
+            is_final_state: true,
+            blocks_schedule: false
+        };
+
+        const statusCode = estadoInfo.status_code;
+        const isFinalState = estadoInfo.is_final_state;
+        const blocksSchedule = estadoInfo.blocks_schedule;
+
+        // Determinar qué acciones mostrar según el estado
+        const puedeCancelar = !isFinalState && (statusCode === 'PENDING' || statusCode === 'CONFIRMED');
+        const puedeCheckIn = !isFinalState && (statusCode === 'PENDING' || statusCode === 'CONFIRMED') && blocksSchedule;
+        const puedeCompletar = statusCode === 'IN_PROGRESS';
+        const puedeNoShow = !isFinalState && (statusCode === 'PENDING' || statusCode === 'CONFIRMED' || statusCode === 'IN_PROGRESS');
+
+        if (!puedeCancelar && !puedeCheckIn && !puedeCompletar && !puedeNoShow) {
+            // No hay acciones disponibles, solo ver detalles
+        }
+
+        const menu = document.createElement('div');
+        menu.id = 'contextMenuCita';
+        menu.className = 'context-menu-cita';
+        menu.style.cssText = `
+            position: fixed;
+            top: ${e.clientY}px;
+            left: ${e.clientX}px;
+            background: white;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+            z-index: 9999;
+            min-width: 200px;
+            font-family: var(--font-primary);
+            font-size: 0.85rem;
+        `;
+
+        let html = `
+            <div class="context-menu-header" style="padding: 10px 12px; border-bottom: 1px solid #f1f5f9; font-weight: 600; font-size: 0.8rem; color: #475569;">
+                ${escapeHtml(cita.client_name)} · ${escapeHtml(cita.service_name || 'Sin servicio')}
+            </div>
+            <div class="context-menu-body" style="padding: 4px 0;">
+        `;
+
+        if (puedeCancelar) {
+            html += `
+                <button class="context-menu-item" onclick="cancelarCita(${cita.appointment_id}); cerrarContextMenu()"
+                    style="width: 100%; text-align: left; padding: 10px 12px; background: none; border: none; cursor: pointer; display: flex; align-items: center; gap: 8px; color: #dc2626; font-weight: 500; transition: background 0.15s;">
+                    <span style="font-size: 1rem;">❌</span> Cancelar Cita
+                </button>
+            `;
+        }
+
+        if (puedeCheckIn) {
+            html += `
+                <button class="context-menu-item" onclick="checkInCita(${cita.appointment_id}); cerrarContextMenu()"
+                    style="width: 100%; text-align: left; padding: 10px 12px; background: none; border: none; cursor: pointer; display: flex; align-items: center; gap: 8px; color: #2563eb; font-weight: 500; transition: background 0.15s;">
+                    <span style="font-size: 1rem;">✅</span> Registrar Llegada
+                </button>
+            `;
+        }
+
+        if (puedeCompletar) {
+            html += `
+                <button class="context-menu-item" onclick="completarCita(${cita.appointment_id}); cerrarContextMenu()"
+                    style="width: 100%; text-align: left; padding: 10px 12px; background: none; border: none; cursor: pointer; display: flex; align-items: center; gap: 8px; color: #16a34a; font-weight: 500; transition: background 0.15s;">
+                    <span style="font-size: 1rem;">🏁</span> Finalizar Servicio
+                </button>
+            `;
+        }
+
+        if (puedeNoShow) {
+            html += `
+                <button class="context-menu-item" onclick="marcarNoShowCita(${cita.appointment_id}); cerrarContextMenu()"
+                    style="width: 100%; text-align: left; padding: 10px 12px; background: none; border: none; cursor: pointer; display: flex; align-items: center; gap: 8px; color: #f59e0b; font-weight: 500; transition: background 0.15s;">
+                    <span style="font-size: 1rem;">⚠️</span> Marcar No Asistió
+                </button>
+            `;
+        }
+
+        html += `
+                <hr style="margin: 6px 0; border: none; border-top: 1px solid #f1f5f9;">
+                <button class="context-menu-item" onclick="verDetallesCita(cita); cerrarContextMenu()"
+                    style="width: 100%; text-align: left; padding: 10px 12px; background: none; border: none; cursor: pointer; display: flex; align-items: center; gap: 8px; color: #475569; font-weight: 500; transition: background 0.15s;">
+                    <span style="font-size: 1rem;">👁</span> Ver Detalles
+                </button>
+            </div>
+        `;
+
+        menu.innerHTML = html;
+
+        // Hover effect para items
+        menu.querySelectorAll('.context-menu-item').forEach(item => {
+            item.addEventListener('mouseenter', () => item.style.background = '#f8fafc');
+            item.addEventListener('mouseleave', () => item.style.background = 'transparent');
+        });
+
+        document.body.appendChild(menu);
+
+        // Función global para cerrar
+        window.cerrarContextMenu = () => {
+            const m = document.getElementById('contextMenuCita');
+            if (m) m.remove();
+            document.removeEventListener('click', window.cerrarContextMenu);
+        };
+
+        // Cerrar al hacer clic fuera (con pequeño delay para evitar cerrar inmediatamente)
+        setTimeout(() => {
+            document.addEventListener('click', window.cerrarContextMenu, { once: true });
+        }, 0);
+    }
 
     async function cargarServiciosParaCitaCompleta() {
         try {
@@ -439,11 +678,11 @@ document.addEventListener('DOMContentLoaded', () => {
         modal.open({
             title: 'Registrar Nueva Cita',
             body: `
-                <div id="formNuevaCita" style="display: flex; flex-direction: column; gap: 12px; font-size: 0.9rem;">
+                <div id="formNuevaCita" style="display: flex; flex-direction: column; gap: 14px; font-size: 0.9rem;">
                     <div>
-                        <div class="d-flex justify-content-between align-items-center mb-1">
+                        <div class="d-flex justify-between align-center mb-3">
                             <label class="form-label mb-0 fw-bold">Cliente</label>
-                            <button type="button" class="btn btn--outline btn--sm" style="font-size:0.75rem; padding:2px 8px;" onclick="abrirModalNuevoClienteRapido()">+ Nuevo Cliente</button>
+                            <button type="button" class="btn btn--primary btn--sm" style="border-radius: var(--radius-full);" onclick="abrirModalNuevoClienteRapido()">+ Nuevo Cliente</button>
                         </div>
                         <input type="text" id="newCitaClientSearch" class="form-control" placeholder="Escriba para buscar cliente (nombre, teléfono)..." autocomplete="off">
                         <select id="newCitaClient" class="form-control mt-1" size="3" style="display:none; font-size:0.85rem; cursor:pointer;"></select>
@@ -451,11 +690,14 @@ document.addEventListener('DOMContentLoaded', () => {
                         <div id="clienteSeleccionadoBadge" class="text-success fw-semibold mt-1" style="font-size:0.8rem; display:none;"></div>
                     </div>
                     <div>
-                        <label class="form-label mb-1 fw-bold">Servicio</label>
-                        <input type="text" id="newCitaServiceSearch" class="form-control" placeholder="Escriba para buscar servicio..." autocomplete="off">
-                        <select id="newCitaService" class="form-control mt-1" size="3" style="display:none; font-size:0.85rem; cursor:pointer;"></select>
-                        <input type="hidden" id="newCitaServiceId" value="">
-                        <div id="servicioSeleccionadoBadge" class="text-success fw-semibold mt-1" style="font-size:0.8rem; display:none;"></div>
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label class="form-label mb-0 fw-bold">Servicios <span class="text-muted" style="font-weight:normal; font-size:0.75rem;">(Toque para seleccionar varios)</span></label>
+                            <span id="serviciosCountBadge" class="badge badge--info" style="font-size:0.75rem; display:none;">0 seleccionados</span>
+                        </div>
+                        <input type="text" id="newCitaServiceFilter" class="form-control mb-1" placeholder="Filtrar servicios..." autocomplete="off">
+                        <div id="newCitaServicesContainer" class="form-control" style="max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--bg-hover, #f8fafc);">
+                            <!-- Generado dinámicamente con checkboxes -->
+                        </div>
                         <div id="slotConflictWarning" class="alert alert--danger mt-2" style="display:none; font-size:0.8rem; padding:8px; border:1px solid #fee2e2; background:#fef2f2; color:#b91c1c; border-radius:4px;"></div>
                     </div>
                     <div>
@@ -478,10 +720,7 @@ document.addEventListener('DOMContentLoaded', () => {
         await cargarServiciosParaCitaCompleta();
         await cargarTodosLosClientesParaBusqueda();
         setupBusquedaClientePredictiva();
-        setupBusquedaServicioPredictiva();
-
-        const srvId = document.getElementById('newCitaServiceId');
-        if (srvId) srvId.addEventListener('change', verificarConflictoHorarioEnVivo);
+        setupServiciosCheckboxList();
 
         const profSelect = document.getElementById('newCitaProf');
         if (profSelect) {
@@ -493,6 +732,11 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             profSelect.innerHTML = profHtml;
         }
+
+        const timeInput = document.getElementById('newCitaTime');
+        const dateInput = document.getElementById('newCitaDate');
+        if (timeInput) timeInput.addEventListener('change', verificarConflictoHorarioEnVivo);
+        if (dateInput) dateInput.addEventListener('change', verificarConflictoHorarioEnVivo);
     };
 
     function setupBusquedaClientePredictiva() {
@@ -531,81 +775,187 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    function setupBusquedaServicioPredictiva() {
-        const searchInput = document.getElementById('newCitaServiceSearch');
-        const selectBox = document.getElementById('newCitaService');
-        const hiddenId = document.getElementById('newCitaServiceId');
-        const badge = document.getElementById('servicioSeleccionadoBadge');
-        if (!searchInput || !selectBox) return;
+    function setupServiciosCheckboxList() {
+        const container = document.getElementById('newCitaServicesContainer');
+        const filterInput = document.getElementById('newCitaServiceFilter');
+        if (!container) return;
 
-        searchInput.addEventListener('input', (e) => {
-            const query = e.target.value.toLowerCase().trim();
-            if (query === '') { hiddenId.value = ''; badge.style.display = 'none'; }
-            if (query.length < 2) { selectBox.style.display = 'none'; return; }
+        function renderList(filtro = '') {
+            const query = filtro.toLowerCase().trim();
             const filtrados = cacheServiciosList.filter(s => {
                 const nombre = s.name.toLowerCase();
-                const categoria = String(s.service_category || '').toLowerCase();
-                return nombre.includes(query) || categoria.includes(query);
+                const cat = String(s.service_category || '').toLowerCase();
+                return nombre.includes(query) || cat.includes(query);
             });
-            selectBox.innerHTML = filtrados.length > 0 ? filtrados.map(s => `<option value="${s.service_id}">${escapeHtml(s.name)} (${s.duration_minutes} mins - $${Number(s.base_price || 0).toLocaleString('es-CO')})</option>`).join('') : '<option value="">No encontrados</option>';
-            selectBox.style.display = 'block';
-            selectBox.size = Math.min(filtrados.length, 5);
-        });
 
-        selectBox.addEventListener('change', () => {
-            const selectedId = selectBox.value;
-            if (!selectedId) return;
-            const s = cacheServiciosMap[selectedId];
-            if (s) {
-                hiddenId.value = s.service_id;
-                searchInput.value = s.name;
-                selectBox.style.display = 'none';
-                badge.textContent = `✓ Servicio: ${s.name}`;
-                badge.style.display = 'block';
-                verificarConflictoHorarioEnVivo();
+            if (filtrados.length === 0) {
+                container.innerHTML = '<div class="text-muted text-center" style="padding: 10px; font-size:0.8rem;">No se encontraron servicios</div>';
+                return;
             }
-        });
+
+            container.innerHTML = filtrados.map(s => {
+                const isChecked = window._selectedServiceIds && window._selectedServiceIds.has(s.service_id) ? 'checked' : '';
+                return `
+                    <label class="service-checkbox-item" style="display: flex; align-items: center; justify-content: space-between; padding: 6px 8px; background: #ffffff; border: 1px solid var(--border-color, #e2e8f0); border-radius: 6px; cursor: pointer; transition: background 0.1s;">
+                        <div class="d-flex align-items-center gap-2">
+                            <input type="checkbox" name="newCitaServiceCb" value="${s.service_id}" ${isChecked} style="width: 16px; height: 16px; cursor: pointer;">
+                            <div>
+                                <div class="fw-semibold" style="font-size: 0.85rem; color: var(--text-color, #1e293b);">${escapeHtml(s.name)}</div>
+                                <div style="font-size: 0.75rem; color: var(--text-muted, #64748b);">${s.duration_minutes} mins</div>
+                            </div>
+                        </div>
+                        <div class="fw-bold text-success" style="font-size: 0.85rem;">$${Number(s.base_price || 0).toLocaleString('es-CO')}</div>
+                    </label>
+                `;
+            }).join('');
+
+            container.querySelectorAll('input[name="newCitaServiceCb"]').forEach(cb => {
+                cb.addEventListener('change', (e) => {
+                    if (!window._selectedServiceIds) window._selectedServiceIds = new Set();
+                    const sId = parseInt(e.target.value, 10);
+                    if (e.target.checked) {
+                        window._selectedServiceIds.add(sId);
+                    } else {
+                        window._selectedServiceIds.delete(sId);
+                    }
+                    actualizarContadorServicios();
+                    verificarConflictoHorarioEnVivo();
+                });
+            });
+        }
+
+        if (!window._selectedServiceIds) window._selectedServiceIds = new Set();
+        renderList();
+
+        if (filterInput) {
+            filterInput.addEventListener('input', (e) => {
+                renderList(e.target.value);
+            });
+        }
     }
 
-    function verificarConflictoHorarioEnVivo() {
-        const timeVal = document.getElementById('newCitaTime')?.value;
-        const warning = document.getElementById('slotConflictWarning');
-        const serviceId = document.getElementById('newCitaServiceId')?.value;
-        const dateVal = document.getElementById('newCitaDate')?.value;
-        if (!warning) return;
+    function actualizarContadorServicios() {
+        const countBadge = document.getElementById('serviciosCountBadge');
+        if (!countBadge) return;
+        const count = window._selectedServiceIds ? window._selectedServiceIds.size : 0;
+        if (count > 0) {
+            countBadge.textContent = `${count} seleccionado${count > 1 ? 's' : ''}`;
+            countBadge.style.display = 'inline-block';
+        } else {
+            countBadge.style.display = 'none';
+        }
+    }
 
-        if (!dateVal || !timeVal || !serviceId) {
-            warning.style.display = 'none';
+    /**
+     * Calcula la duración total combinada de los servicios seleccionados.
+     * Incluye duración de cada servicio + márgenes de limpieza entre servicios consecutivos.
+     * @returns {number} Duración total en minutos
+     */
+    function calcularDuracionTotalServicios() {
+        const serviceIds = window._selectedServiceIds ? Array.from(window._selectedServiceIds) : [];
+        if (serviceIds.length === 0) return 0;
+
+        let totalDuration = 0;
+        serviceIds.forEach((serviceId, index) => {
+            const service = cacheServiciosMap[serviceId];
+            if (!service) return;
+
+            const duration = parseInt(service.duration_minutes, 10) || 60;
+            const cleanupMargin = parseInt(service.cleanup_margin_minutes, 10) || 0;
+
+            totalDuration += duration;
+
+            // Agregar margen de limpieza entre servicios (no después del último)
+            if (index < serviceIds.length - 1) {
+                totalDuration += cleanupMargin;
+            }
+        });
+
+        return totalDuration;
+    }
+
+    /**
+     * Verifica en vivo si el horario seleccionado tiene conflictos con citas existentes.
+     * Considera la duración total combinada de todos los servicios seleccionados.
+     */
+    async function verificarConflictoHorarioEnVivo() {
+        const dateInput = document.getElementById('newCitaDate');
+        const timeInput = document.getElementById('newCitaTime');
+        const profSelect = document.getElementById('newCitaProf');
+        const warningDiv = document.getElementById('slotConflictWarning');
+
+        if (!dateInput || !timeInput || !warningDiv) return;
+
+        const date = dateInput.value;
+        const time = timeInput.value;
+        const profId = profSelect?.value ? parseInt(profSelect.value, 10) : null;
+
+        if (!date || !time) {
+            warningDiv.style.display = 'none';
+            warningDiv.textContent = '';
             return;
         }
 
-        const startTimeParts = timeVal.split(':');
-        const horaStart = parseInt(startTimeParts[0], 10);
-        const minutoStart = parseInt(startTimeParts[1], 10);
+        const totalDuration = calcularDuracionTotalServicios();
+        if (totalDuration === 0) {
+            warningDiv.style.display = 'none';
+            warningDiv.textContent = '';
+            return;
+        }
 
-        const [year, month, day] = dateVal.split('-').map(Number);
-        const startTime = new Date(year, month - 1, day, horaStart, minutoStart);
-        const endTime = new Date(startTime.getTime() + duracionServicio * 60000);
+        // Calcular hora de inicio y fin estimada
+        const [startHour, startMin] = time.split(':').map(Number);
+        const startMinutes = startHour * 60 + startMin;
+        const endMinutes = startMinutes + totalDuration;
 
-        const colision = citasData.find(c => {
-            const [datePart, timePart] = c.scheduled_timestamp.split(' ');
-            const [y, m, d] = datePart.split('-').map(Number);
-            const [h, min] = timePart.split(':').map(Number);
-            const citaStart = new Date(y, m - 1, d, h, min);
+        const startTimeStr = `${String(startHour).padStart(2, '0')}:${String(startMin).padStart(2, '0')}:00`;
+        const endHour = Math.floor(endMinutes / 60);
+        const endMin = endMinutes % 60;
+        const endTimeStr = `${String(endHour).padStart(2, '0')}:${String(endMin).padStart(2, '0')}:00`;
 
-            const citaEnd = new Date(citaStart.getTime() + (parseInt(c.duration_minutes || 60, 10)) * 60000);
-            return (startTime < citaEnd && endTime > citaStart);
-        });
+        // Verificar solapamiento contra citasData
+        let conflicto = false;
+        let citaConflicto = null;
 
-        if (colision) {
-            warning.innerHTML = `⚠️ Conflicto: Ya existe otra cita programada en este horario (${colision.scheduled_timestamp.split(' ')[1].substring(0,5)}).`;
-            warning.style.display = 'block';
+        for (const cita of citasData) {
+            // Si hay profesional seleccionado, solo verificar contra ese profesional
+            if (profId && cita.professional_profile_id !== profId) continue;
+
+            // Parsear fecha/hora de la cita existente
+            const [citaDatePart, citaTimePart] = cita.scheduled_timestamp.split(' ');
+            if (citaDatePart !== date) continue;
+
+            const [citaHour, citaMin] = citaTimePart.split(':').map(Number);
+            const citaStartMinutes = citaHour * 60 + citaMin;
+
+            // Duración de la cita existente (usar duration_minutes del backend)
+            const citaDuration = parseInt(cita.duration_minutes, 10) || 60;
+            const citaEndMinutes = citaStartMinutes + citaDuration;
+
+            // Verificar solapamiento: [start, end) se solapa si start < citaEnd Y end > citaStart
+            if (startMinutes < citaEndMinutes && endMinutes > citaStartMinutes) {
+                conflicto = true;
+                citaConflicto = cita;
+                break;
+            }
+        }
+
+        if (conflicto && citaConflicto) {
+            const horaInicio = citaConflicto.scheduled_timestamp.split(' ')[1].substring(0, 5);
+            const duracionCita = parseInt(citaConflicto.duration_minutes, 10) || 60;
+            const horaFinMin = (parseInt(horaInicio.split(':')[0], 10) * 60 + parseInt(horaInicio.split(':')[1], 10)) + duracionCita;
+            const horaFin = `${String(Math.floor(horaFinMin / 60)).padStart(2, '0')}:${String(horaFinMin % 60).padStart(2, '0')}`;
+
+            warningDiv.textContent = `⚠ Conflicto: El horario se solapa con la cita de ${escapeHtml(citaConflicto.client_name || 'Cliente')} con ${escapeHtml(citaConflicto.professional_name || 'Profesional')} (${horaInicio} - ${horaFin})`;
+            warningDiv.style.display = 'block';
         } else {
-            warning.style.display = 'none';
+            warningDiv.style.display = 'none';
+            warningDiv.textContent = '';
         }
     }
 
-    async function guardarNuevaCita() {
+
+        async function guardarNuevaCita() {
         let clientId = document.getElementById('newCitaClientId')?.value;
         const clientSearchInput = document.getElementById('newCitaClientSearch')?.value;
         if (!clientId && clientSearchInput && cacheClientesList.length > 0) {
@@ -617,20 +967,32 @@ document.addEventListener('DOMContentLoaded', () => {
             if (clienteEncontrado) clientId = clienteEncontrado.user_id;
         }
 
-        const serviceId = document.getElementById('newCitaServiceId')?.value;
+        // Obtener servicios seleccionados (Set global)
+        const serviceIds = window._selectedServiceIds ? Array.from(window._selectedServiceIds) : [];
+
         let profId = document.getElementById('newCitaProf')?.value;
         const dateInput = document.getElementById('newCitaDate');
         const timeInput = document.getElementById('newCitaTime');
         const notesInput = document.getElementById('newCitaNotes');
 
         if (!clientId) { alerts.error('Por favor seleccione un cliente de la lista.'); return; }
-        if (!serviceId) { alerts.error('Por favor seleccione un servicio de la lista.'); return; }
+        if (serviceIds.length === 0) { alerts.error('Por favor seleccione al menos un servicio de la lista.'); return; }
         if (!dateInput?.value || !timeInput?.value) { alerts.error('Por favor seleccione fecha y hora.'); return; }
+
+        // Validación de fecha futura
+        const selectedDateTime = new Date(`${dateInput.value}T${timeInput.value}`);
+        const now = new Date();
+        if (selectedDateTime < now) {
+            if (!confirm('La fecha y hora seleccionada es anterior a la actual. ¿Estás seguro de que deseas continuar?')) {
+                return;
+            }
+        }
+
         if (!profId || profId === '') profId = 1;
 
         const data = {
             client_profile_id: parseInt(clientId, 10),
-            service_id: parseInt(serviceId, 10),
+            service_ids: serviceIds,
             professional_profile_id: parseInt(profId, 10),
             branch_id: 1,
             scheduled_date: dateInput.value,
@@ -691,7 +1053,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Inicialización principal
     cargarProfesionalesFiltro().then(() => {
-        inicializarCalendario();
+        cargarEstadosCita().then(() => {
+            inicializarCalendario();
+        });
     });
 });
 JS;

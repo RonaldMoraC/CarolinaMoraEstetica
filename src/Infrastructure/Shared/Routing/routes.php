@@ -9,6 +9,7 @@ use App\Infrastructure\IAM\Http\UpdateProfileController;
 use App\Infrastructure\IAM\Http\LogoutController;
 use App\Infrastructure\IAM\Http\RefreshTokenController;
 use App\Infrastructure\Booking\Http\GetClientAppointmentsController;
+use App\Infrastructure\Booking\Http\AppointmentStatusController;
 use App\Infrastructure\IAM\Http\UserController;
 use App\Infrastructure\Loyalty\Http\GetLoyaltyTiersController;
 use App\Infrastructure\IAM\Http\ProfessionalServiceController;
@@ -158,6 +159,7 @@ $router->group('/api/v1/app', function(Router $r) {
 
 // Rutas Protegidas para Booking (citas accesibles por clientes, admin y recepción)
 $router->group('/api/v1/booking', function(Router $r) {
+    $r->get('/appointment-statuses', [AppointmentStatusController::class, 'handle']);
     $r->get('/appointments', [GetAppointmentsController::class, 'handle']);
     $r->post('/appointments', [CreateAppointmentController::class, 'handle']);
     // Cancelación de cita por cliente o staff (la lógica de ownership y 24h reside en CancelAppointmentUseCase)

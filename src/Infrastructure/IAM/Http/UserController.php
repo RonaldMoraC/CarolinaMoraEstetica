@@ -30,13 +30,13 @@ final class UserController
      */
     public function handle(array $params): void
     {
-        $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+        $method = strtoupper((string) ($_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET'));
         $id = isset($params['id']) ? (int)$params['id'] : null;
 
         try {
             match ($method) {
                 'GET'   => $this->listUsers(),
-                'POST'  => $this->saveUser(null),
+                'POST'  => $this->saveUser($id && $id > 0 ? $id : null),
                 'PUT'   => $this->saveUser($id),
                 'PATCH' => $this->patchUser($id),
                 default => $this->methodNotAllowed($method)
@@ -94,7 +94,7 @@ final class UserController
         if (!$input) throw new \InvalidArgumentException('Cuerpo de petición inválido');
 
         if ($id) {
-            // â¬â¬ MODO UPDATE â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬
+            // ========== MODO UPDATE ==========
             $setClauses = [];
             $bindings   = [];
 
@@ -159,9 +159,10 @@ final class UserController
             $stmt->execute([$id]);
 
         } else {
-            // â¬â¬ MODO INSERT â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬
+            // ========== MODO INSERT ==========
             $email = trim((string)($input['email'] ?? ''));
-            if ($email === '') throw new \InvalidArgumentException('El correo electrónico es obligatorio.');
+            // Email es opcional, puede ser null
+            $emailForDb = $email === '' ? null : $email;
 
             $phone        = trim((string)($input['phone'] ?? $input['auth_phone'] ?? ''));
             $roleCode     = (string)($input['role'] ?? 'CLIENT');
@@ -177,7 +178,7 @@ final class UserController
                 'INSERT INTO user (email, password_hash, auth_phone, first_name, last_name, account_status)
                  VALUES (?, ?, ?, ?, ?, ?)'
             );
-            $stmt->execute([$email, $passwordHash, $phone, $firstName, $lastName, $status]);
+            $stmt->execute([$emailForDb, $passwordHash, $phone, $firstName, $lastName, $status]);
             $newId = (int)$this->pdo->lastInsertId();
 
             $this->assignRoleUseCase->execute($newId, $roleCode);

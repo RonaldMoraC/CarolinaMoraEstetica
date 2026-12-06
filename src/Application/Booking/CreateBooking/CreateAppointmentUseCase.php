@@ -4,6 +4,7 @@ namespace App\Application\Booking\CreateBooking;
 
 use App\Domain\Booking\Entities\Appointment;
 use App\Domain\Booking\Repositories\AppointmentRepositoryInterface;
+use App\Domain\Booking\Repositories\AppointmentStatusRepositoryInterface;
 use App\Domain\Booking\Repositories\NotificationQueueRepositoryInterface;
 use App\Domain\Catalog\Repositories\ServiceRepositoryInterface;
 use App\Domain\Staffing\Repositories\StaffingRepositoryInterface;
@@ -27,6 +28,8 @@ use PDOException;
  *   3. Verificación de excepciones de agenda y solapamientos
  *   4. Persistencia y auditoría forense
  *   5. Encolamiento de notificación de confirmación de cita (Skill 5 y MEDIO-03)
+ *
+ * Soporta múltiples servicios por cita (N:M).
  */
 class CreateAppointmentUseCase
 {
@@ -37,6 +40,7 @@ class CreateAppointmentUseCase
     private PDO                            $pdo;
     private ?NotificationQueueRepositoryInterface $notificationQueueRepo;
     private BusinessHoursPolicy            $businessHoursPolicy;
+    private AppointmentStatusRepositoryInterface $statusRepo;
 
     public function __construct(
         AppointmentRepositoryInterface $appointmentRepo,
@@ -44,6 +48,7 @@ class CreateAppointmentUseCase
         StaffingRepositoryInterface    $staffingRepo,
         AuditService                   $auditService,
         PDO                            $pdo,
+        ?AppointmentStatusRepositoryInterface $statusRepo = null,
         ?NotificationQueueRepositoryInterface $notificationQueueRepo = null,
         ?BusinessHoursPolicy           $businessHoursPolicy = null
     ) {
@@ -52,6 +57,7 @@ class CreateAppointmentUseCase
         $this->staffingRepo    = $staffingRepo;
         $this->auditService    = $auditService;
         $this->pdo             = $pdo;
+        $this->statusRepo      = $statusRepo ?? new \App\Infrastructure\Booking\Persistence\PdoAppointmentStatusRepository($pdo);
         $this->notificationQueueRepo = $notificationQueueRepo;
         $this->businessHoursPolicy = $businessHoursPolicy ?? new BusinessHoursPolicy();
     }
@@ -66,8 +72,14 @@ class CreateAppointmentUseCase
     public function execute(CreateAppointmentDTO $dto): array
     {
         // 1. Validación perimetral
+        // Validar al menos un servicio
+        if (empty($dto->serviceIds)) {
+            throw new DomainException('Debe seleccionar al menos un servicio para la cita.');
+        }
+        $primaryServiceId = $dto->serviceIds[0] ?? 0;
+
         CreateAppointmentValidator::validate(
-            $dto->serviceId,
+            $primaryServiceId,
             $dto->professionalProfileId,
             $dto->branchId,
             $dto->scheduledDate,
@@ -78,9 +90,13 @@ class CreateAppointmentUseCase
             throw new DomainException('Debes seleccionar un cliente válido para registrar la cita.');
         }
 
-        $allowedStatuses = ['PENDING', 'CONFIRMED'];
         $initialStatus = strtoupper(trim($dto->initialStatus));
-        if (!in_array($initialStatus, $allowedStatuses, true)) {
+        $status = $this->statusRepo->findByCode($initialStatus);
+        if ($status === null || !$status->getIsActive()) {
+            throw new DomainException('El estado inicial de la cita no es válido o no está activo en el catálogo.');
+        }
+        // Solo PENDING (1) y CONFIRMED (2) son estados iniciales permitidos para creación
+        if (!in_array($status->getStatusId(), [1, 2], true)) {
             throw new DomainException('El estado inicial de la cita debe ser PENDING o CONFIRMED.');
         }
 
@@ -96,7 +112,7 @@ class CreateAppointmentUseCase
         // Determinar el día de la semana (0 = Domingo, 1 = Lunes, ..., 6 = Sábado)
         $dayOfWeek = (int) $scheduledTs->format('w');
 
-        // 2. Verificar existencia de cliente, servicio y profesional
+        // 2. Verificar existencia de cliente
         $stmtCheckClient = $this->pdo->prepare("SELECT user_id FROM user WHERE user_id = :cid LIMIT 1");
         $stmtCheckClient->bindValue(':cid', $dto->clientProfileId, PDO::PARAM_INT);
         $stmtCheckClient->execute();
@@ -118,32 +134,64 @@ class CreateAppointmentUseCase
             throw new DomainException("El profesional seleccionado no existe o no se encuentra activo.");
         }
 
-        // Obtener servicio para precio y duración
-        $service = $this->serviceRepo->findById($dto->serviceId);
-        if ($service === null) {
-            throw new DomainException("Servicio #{$dto->serviceId} no encontrado.");
-        }
-        if (isset($service['is_active']) && (int) $service['is_active'] === 0) {
-            throw new DomainException("El servicio seleccionado no se encuentra activo.");
-        }
+        // --- MULTI-SERVICE: Validar todos los servicios y calcular duración/precio combinados ---
+        $servicesData = [];
+        $totalDurationMinutes = 0;
+        $totalBasePrice = 0.0;
+        $serviceNames = [];
 
-        // Verificar habilitación técnica (professional_service) si el servicio tiene profesionales asignados
-        $enabledPros = $this->staffingRepo->findProfessionalsByService($dto->serviceId);
-        if (!empty($enabledPros)) {
-            $isEnabled = false;
-            foreach ($enabledPros as $ep) {
-                if ((int) ($ep['professional_profile_id'] ?? 0) === $dto->professionalProfileId) {
-                    $isEnabled = true;
-                    break;
+        foreach ($dto->serviceIds as $index => $serviceId) {
+            $service = $this->serviceRepo->findById($serviceId);
+            if ($service === null) {
+                throw new DomainException("Servicio #{$serviceId} no encontrado.");
+            }
+            if (isset($service['is_active']) && (int) $service['is_active'] === 0) {
+                throw new DomainException("El servicio '{$service['name']}' no se encuentra activo.");
+            }
+
+            // Verificar habilitación técnica (professional_service) si el servicio tiene profesionales asignados
+            $enabledPros = $this->staffingRepo->findProfessionalsByService($serviceId);
+            if (!empty($enabledPros)) {
+                $isEnabled = false;
+                foreach ($enabledPros as $ep) {
+                    if ((int) ($ep['professional_profile_id'] ?? 0) === $dto->professionalProfileId) {
+                        $isEnabled = true;
+                        break;
+                    }
+                }
+                if (!$isEnabled) {
+                    throw new DomainException("El profesional seleccionado no está habilitado para realizar el servicio '{$service['name']}'.");
                 }
             }
-            if (!$isEnabled) {
-                throw new DomainException("El profesional seleccionado no está habilitado para realizar este servicio.");
+
+            $basePrice = (float) ($service['base_price'] ?? 0);
+            $durationMinutes = (int) ($service['duration_minutes'] ?? 60);
+            $cleanupMargin = (int) ($service['cleanup_margin_minutes'] ?? 0);
+
+            if ($durationMinutes <= 0) {
+                $durationMinutes = 60;
             }
+
+            $servicesData[] = [
+                'service_id' => $serviceId,
+                'service_order' => $index + 1,
+                'base_price' => $basePrice,
+                'duration_minutes' => $durationMinutes,
+                'cleanup_margin_minutes' => $cleanupMargin,
+                'name' => $service['name'] ?? 'Servicio',
+            ];
+
+            $totalBasePrice += $basePrice;
+            $totalDurationMinutes += $durationMinutes;
+            // Agregar margen de limpieza entre servicios (no después del último)
+            if ($index < count($dto->serviceIds) - 1) {
+                $totalDurationMinutes += $cleanupMargin;
+            }
+
+            $serviceNames[] = $service['name'] ?? 'Servicio';
         }
 
-        $basePrice = (float) ($service['base_price'] ?? 0);
-        $finalPrice = $basePrice;
+        $finalPrice = $totalBasePrice;
         if ($dto->agreedPrice !== null) {
             if ($dto->agreedPrice < 0 || $dto->agreedPrice > 50000000) {
                 throw new DomainException("El precio acordado debe ser un valor válido mayor o igual a 0.");
@@ -151,12 +199,7 @@ class CreateAppointmentUseCase
             $finalPrice = round($dto->agreedPrice, 2);
         }
 
-        $durationMinutes = (int) ($service['duration_minutes'] ?? 60);
-        if ($durationMinutes <= 0) {
-            $durationMinutes = 60;
-        }
-
-        $estimatedEndTs = $scheduledTs->modify("+{$durationMinutes} minutes");
+        $estimatedEndTs = $scheduledTs->modify("+{$totalDurationMinutes} minutes");
 
         // Validar contra la malla horaria real del profesional (o política estándar si no tiene malla personalizada)
         $profSchedules = $this->staffingRepo->findSchedulesByProfessional($dto->professionalProfileId, $dto->branchId);
@@ -241,19 +284,20 @@ class CreateAppointmentUseCase
                 throw new ConflictException("El horario seleccionado ya se encuentra ocupado por otra cita (Overbooking evitado).", 409);
             }
 
-            // 4. Construir entidad Appointment
+            // 4. Construir entidad Appointment con múltiples servicios
             $appointment = new Appointment(
                 clientProfileId: $dto->clientProfileId,
                 professionalProfileId: $dto->professionalProfileId,
-                serviceId: $dto->serviceId,
                 branchId: $dto->branchId,
                 scheduledTimestamp: $scheduledTs,
                 estimatedEndTimestamp: $estimatedEndTs,
-                totalPrice: $basePrice,
+                totalPrice: $totalBasePrice,
                 finalPrice: $finalPrice,
                 promotionId: $dto->promotionId,
                 notes: $dto->notes,
-                appointmentStatus: $initialStatus
+                statusId: $status->getStatusId(),
+                statusCode: $status->getStatusCode(),
+                services: $servicesData
             );
 
             // 5. Persistir
@@ -271,8 +315,12 @@ class CreateAppointmentUseCase
                     'appointment_id'          => $appointmentId,
                     'client_profile_id'       => $dto->clientProfileId,
                     'professional_profile_id' => $dto->professionalProfileId,
-                    'service_id'              => $dto->serviceId,
+                    'service_ids'             => $dto->serviceIds,
+                    'services'                => $serviceNames,
                     'scheduled_timestamp'     => $scheduledTs->format('Y-m-d H:i:s'),
+                    'estimated_end_timestamp' => $estimatedEndTs->format('Y-m-d H:i:s'),
+                    'total_duration_minutes'  => $totalDurationMinutes,
+                    'total_base_price'        => $totalBasePrice,
                     'final_price'             => $finalPrice,
                     'status'                  => $initialStatus
                 ]
@@ -323,7 +371,7 @@ class CreateAppointmentUseCase
                         recipientPhone: $clientPhone,
                         dynamicParameters: [
                             'client_name'       => $clientName,
-                            'service_name'      => $service['name'] ?? 'Servicio',
+                            'service_name'      => implode(', ', $serviceNames),
                             'date'              => $scheduledTs->format('Y-m-d'),
                             'time'              => $scheduledTs->format('H:i'),
                             'professional_name' => $profName,
@@ -342,13 +390,14 @@ class CreateAppointmentUseCase
             $adminPhone = preg_replace('/\D/', '', (string)($_ENV['BUSINESS_WHATSAPP_PHONE'] ?? '573001234567'));
             $dateFormatted = $scheduledTs->format('d/m/Y');
             $timeFormatted = $scheduledTs->format('h:i A');
-            $serviceName = $service['name'] ?? 'Servicio';
-            $msgText = "¡Hola! Acabo de agendar mi cita #{$appointmentId} para *{$serviceName}* el día {$dateFormatted} a las {$timeFormatted} con {$profName} en Carolina Mora Estética. Por favor confirmar mi reserva.";
+            $serviceNamesText = implode(', ', $serviceNames);
+            $msgText = "¡Hola! Acabo de agendar mi cita #{$appointmentId} para *{$serviceNamesText}* el día {$dateFormatted} a las {$timeFormatted} con {$profName} en Carolina Mora Estética. Por favor confirmar mi reserva.";
             $whatsappDirectUrl = "https://wa.me/{$adminPhone}?text=" . rawurlencode($msgText);
 
             return [
                 'appointment_id'          => $appointmentId,
-                'service_name'            => $serviceName,
+                'service_names'           => $serviceNames,
+                'service_name'            => $serviceNamesText, // compatibilidad
                 'professional_name'       => $profName,
                 'client_name'             => $clientName,
                 'client_email'            => $clientEmail,
@@ -356,11 +405,11 @@ class CreateAppointmentUseCase
                 'scheduled_date'          => $scheduledTs->format('Y-m-d'),
                 'scheduled_time'          => $scheduledTs->format('H:i'),
                 'estimated_end_time'      => $estimatedEndTs->format('H:i'),
-                'duration_minutes'        => (int) ($service['duration_minutes'] ?? 30),
+                'duration_minutes'        => $totalDurationMinutes,
                 'fecha_formateada'        => $scheduledTs->format('d \d\e F \d\e Y'),
                 'branch_name'             => $branchName,
                 'status'                  => $initialStatus,
-                'total_price'             => $basePrice,
+                'total_price'             => $totalBasePrice,
                 'final_price'             => $finalPrice,
                 'notification_enqueued'   => $notificationEnqueued,
                 'whatsapp_direct_url'     => $whatsappDirectUrl

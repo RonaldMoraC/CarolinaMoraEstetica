@@ -13,6 +13,7 @@ use App\Infrastructure\Shared\Errors\Exceptions\ConflictException;
  * CompleteServiceUseCase
  *
  * Orquesta la finalización de un servicio en cabina.
+ * Flujo: CHECKED_IN → IN_PROGRESS → COMPLETED
  * Cumple Skill 1 (Clean Code), Skill 9 (Auditoría) y TAREA 04.
  */
 class CompleteServiceUseCase
@@ -41,12 +42,12 @@ class CompleteServiceUseCase
             throw new NotFoundException("La cita #{$appointmentId} no fue encontrada.");
         }
 
-        // 2. Validar estado actual (Tarea 04: Solo IN_PROGRESS puede ser completada)
-        $currentStatus = $appointment->getAppointmentStatus();
+        // 2. Validar estado actual (Solo IN_PROGRESS puede ser completada)
+        $currentStatus = $appointment->getStatusCode();
 
         if ($currentStatus !== 'IN_PROGRESS') {
             throw new DomainException(
-                "No se puede completar el servicio. La cita debe estar 'En Atención' (actual: '{$currentStatus}')."
+                "No se puede completar el servicio. La cita debe estar 'En Curso' (actual: '{$currentStatus}')."
             );
         }
 
@@ -64,11 +65,13 @@ class CompleteServiceUseCase
                 entityId: $appointmentId,
                 oldValues: [
                     'appointment_id' => $appointment->getAppointmentId(),
-                    'status' => $appointment->getAppointmentStatus()
+                    'status' => $appointment->getStatusCode(),
+                    'status_id' => $appointment->getStatusId()
                 ],
                 newValues: [
                     'appointment_id' => $updatedAppointment?->getAppointmentId(),
-                    'status' => $updatedAppointment?->getAppointmentStatus()
+                    'status' => $updatedAppointment?->getStatusCode(),
+                    'status_id' => $updatedAppointment?->getStatusId()
                 ]
             );
         }

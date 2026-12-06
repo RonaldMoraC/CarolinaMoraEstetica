@@ -12,8 +12,10 @@ use App\Infrastructure\Shared\Errors\Exceptions\ConflictException;
 /**
  * MarkNoShowUseCase
  *
- * Orquesta la lógica de negocio para marcar una cita como "no asistió".
- * Cumple Skill 1 (Clean Code), Skill 9 (Auditoría) y TAREA 04.
+ * Orquesta la transición de una cita al estado 'NOSHOW' (No Asistió).
+ * Solo permitido desde estado CONFIRMED (el cliente confirmó pero no apareció).
+ *
+ * Cumple Skill 1 (Clean Code), Skill 9 (Auditoría) y Skill 2 (Concurrencia).
  */
 class MarkNoShowUseCase
 {
@@ -23,35 +25,35 @@ class MarkNoShowUseCase
     ) {}
 
     /**
-     * Marca una cita como No Asistió (NOSHOW).
+     * Marca una cita como "No Asistió" (NOSHOW).
      *
-     * @param int $appointmentId ID de la cita.
-     * @param int $actorId ID del usuario (recepcionista/admin) que realiza la acción.
-     * @param string $reason Motivo de la inasistencia.
+     * @param int    $appointmentId ID de la cita.
+     * @param int    $actorId       ID del usuario (recepcionista/admin) que realiza la acción.
+     * @param string $reason        Razón de la no presentación.
      * @return bool
-     * @throws NotFoundException Si la cita no existe.
-     * @throws DomainException Si el estado actual no permite marcar como no-show.
-     * @throws ConflictException Si hay un bloqueo por concurrencia (Skill 2).
+     * @throws NotFoundException   Si la cita no existe.
+     * @throws DomainException     Si el estado actual no permite marcar como no asistió.
+     * @throws ConflictException   Si hay un bloqueo por concurrencia (Skill 2).
      */
     public function execute(int $appointmentId, int $actorId, string $reason): bool
     {
-        // 1. Recuperar la cita (el repositorio devuelve un objeto Appointment)
+        // 1. Recuperar la cita
         $appointment = $this->appointmentRepo->findById($appointmentId);
 
         if ($appointment === null) {
             throw new NotFoundException("La cita #{$appointmentId} no fue encontrada.");
         }
 
-        // 2. Validar estado actual (Tarea 04: Solo PENDING o CONFIRMED pueden ser marcadas como no-show)
-        $currentStatus = $appointment->getAppointmentStatus();
+        // 2. Validar invariantes de estado (usando getStatusCode para catálogo)
+        $currentStatus = $appointment->getStatusCode();
 
-        if (!in_array($currentStatus, ['PENDING', 'CONFIRMED'], true)) {
+        if ($currentStatus !== 'CONFIRMED') {
             throw new DomainException(
-                "No es posible marcar como 'No Asistió'. La cita se encuentra en estado '{$currentStatus}'."
+                "No se puede marcar como 'No Asistió'. La cita debe estar 'Confirmada' (actual: '{$currentStatus}')."
             );
         }
 
-        // 3. Ejecutar mutación en el repositorio (Delegando bloqueo pesimista y transaccionalidad)
+        // 3. Ejecutar mutación en el repositorio
         $success = $this->appointmentRepo->markNoShow($appointmentId, $actorId, $reason);
 
         if ($success) {
@@ -65,11 +67,13 @@ class MarkNoShowUseCase
                 entityId: $appointmentId,
                 oldValues: [
                     'appointment_id' => $appointment->getAppointmentId(),
-                    'status' => $appointment->getAppointmentStatus()
+                    'status' => $appointment->getStatusCode(),
+                    'status_id' => $appointment->getStatusId()
                 ],
                 newValues: [
                     'appointment_id' => $updatedAppointment?->getAppointmentId(),
-                    'status' => $updatedAppointment?->getAppointmentStatus()
+                    'status' => $updatedAppointment?->getStatusCode(),
+                    'status_id' => $updatedAppointment?->getStatusId()
                 ]
             );
         }

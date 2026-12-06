@@ -60,17 +60,20 @@ final class LoginController
         /**
          * Skill 10: Sanitización, Tipado Estricto y Casteo Explícito.
          * Desconfiamos de la entrada y forzamos el tipo antes de enviarlo a Application.
+         * Acepta email O teléfono como identificador (email es opcional en registro).
          */
-        $email    = trim((string) ($body['email'] ?? $body['username'] ?? ''));
+        $email    = trim((string) ($body['email'] ?? ''));
+        $phone    = trim((string) ($body['phone'] ?? $body['username'] ?? ''));
         $password = (string) ($body['password'] ?? '');
 
         // 2. Validación de presencia (RFC 7807 vía Skill 4)
-        if ($email === '' || $password === '') {
+        // Se requiere al menos email O teléfono, y siempre contraseña
+        if (($email === '' && $phone === '') || $password === '') {
             GlobalExceptionHandler::emitRfc7807Response(
                 httpStatus: 400,
                 type:       'https://carolinamoraestetica.com/errors/missing-credentials',
                 title:      'Credenciales Incompletas',
-                detail:     'Se requiere tanto el correo electrónico como la contraseña para iniciar sesión.',
+                detail:     'Se requiere correo electrónico O número de teléfono, y la contraseña para iniciar sesión.',
                 instance:   '/api/v1/auth/login'
             );
         }
@@ -85,7 +88,7 @@ final class LoginController
 
         try {
             // 3. Ejecutar caso de uso con el DTO (Inmutable)
-            $dto   = new AuthenticateDTO($email, $password);
+            $dto   = new AuthenticateDTO($email === '' ? null : $email, $phone === '' ? null : $phone, $password);
             $token = $this->authenticateUserUseCase->execute($dto);
 
             // Skill 10: Validación de claims para determinar la navegación

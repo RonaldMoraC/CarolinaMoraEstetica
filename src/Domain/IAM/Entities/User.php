@@ -42,7 +42,7 @@ final class User
         return $this->userId;
     }
 
-    public function getEmail(): Email
+    public function getEmail(): ?Email
     {
         return $this->email;
     }
@@ -80,5 +80,10 @@ final class User
     public function isActive(): bool
     {
         return $this->accountStatus === 'ACTIVE';
+    }
+
+    public function hasEmail(): bool
+    {
+        return $this->email->isPresent();
     }
 }

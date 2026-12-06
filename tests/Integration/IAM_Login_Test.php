@@ -47,14 +47,14 @@ final class IAM_Login_Test extends TestCase
     {
         $this->expectException(\DomainException::class);
 
-        $dto = new AuthenticateDTO('desconocido@estetica.com', 'password');
+        $dto = new AuthenticateDTO('desconocido@estetica.com', null, 'password');
         $this->useCase?->execute($dto);
     }
 
     public function test_rejects_invalid_password_when_admin_exists(): void
     {
         try {
-            $dto = new AuthenticateDTO('admin@estetica.com', 'clave_erronea');
+            $dto = new AuthenticateDTO('admin@estetica.com', null, 'clave_erronea');
             $this->useCase?->execute($dto);
             $this->fail('Se esperaba DomainException por credenciales inválidas.');
         } catch (\DomainException $e) {

@@ -10,6 +10,7 @@ use DomainException;
 /**
  * Caso de Uso: Autenticar Usuario
  * Orquesta la validación de credenciales y la emisión del token.
+ * Soporta autenticación por email O por teléfono (email es opcional en registro).
  */
 final class AuthenticateUserUseCase
 {
@@ -21,36 +22,44 @@ final class AuthenticateUserUseCase
 
     /**
      * Ejecuta el proceso de autenticación.
-     * 
+     *
      * @param AuthenticateDTO $dto
      * @return string Token JWT generado
      * @throws DomainException Si las credenciales son incorrectas o el usuario está inactivo.
      */
     public function execute(AuthenticateDTO $dto): string
     {
-        // 1. Validar formato de email mediante Value Object
-        $emailVO = new Email($dto->email);
+        // 1. Buscar usuario por email O por teléfono
+        $user = null;
 
-        // 2. Buscar usuario en el repositorio
-        $user = $this->repository->findByEmail($emailVO);
+        if ($dto->isEmail()) {
+            // Validar formato de email mediante Value Object
+            $emailVO = new Email($dto->email);
+            $user = $this->repository->findByEmail($emailVO);
+        } elseif ($dto->isPhone()) {
+            $user = $this->repository->findByPhone($dto->phone);
+        } else {
+            throw new DomainException("Se requiere email o teléfono para autenticación.", 400);
+        }
 
-        // 3. Verificación de existencia y estado activo
+        // 2. Verificación de existencia y estado activo
         if (!$user || !$user->isActive()) {
             // Skill 4: Error semántico para el GlobalExceptionHandler
             throw new DomainException("El usuario no existe o se encuentra inhabilitado.", 401);
         }
 
-        // 4. Verificar hash de contraseña (encapsulado en el Value Object de Dominio)
+        // 3. Verificar hash de contraseña (encapsulado en el Value Object de Dominio)
         if (!$user->getPasswordHash()->verify($dto->password)) {
             throw new DomainException("La contraseña ingresada es incorrecta.", 401);
         }
 
-        // 5. Generar Claims para el JWT (Skill 6 del documento 06_Seguridad_JWT_RBAC)
+        // 4. Generar Claims para el JWT (Skill 6 del documento 06_Seguridad_JWT_RBAC)
         $claims = [
             'user_id' => $user->getUserId(),
-            'email'   => $user->getEmail()->value,
+            'email'   => $user->getEmail()?->getValue(), // Puede ser null si el usuario no tiene email
+            'phone'   => $user->getAuthPhone(),
             'status'  => $user->getAccountStatus(),
-            'role'    => (string) $user->getRole()->getName() // Extraemos el nombre (string) para evitar el error de conversión
+            'role'    => (string) $user->getRole()->getName()
         ];
 
         // El TTL se gestiona internamente en el Infrastructure/JwtTokenManager

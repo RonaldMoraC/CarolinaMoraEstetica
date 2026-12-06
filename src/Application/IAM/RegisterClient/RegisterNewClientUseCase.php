@@ -11,7 +11,7 @@ use App\Domain\IAM\ValueObjects\HashedPassword;
 
 /**
  * RegisterNewClientUseCase
- * 
+ *
  * Orquesta el registro atómico de una nueva identidad (user) y su perfil (client_profile).
  */
 final class RegisterNewClientUseCase
@@ -26,8 +26,10 @@ final class RegisterNewClientUseCase
     public function execute(RegisterClientDTO $dto): void
     {
         // Skill 10: Verificaciones previas (Zero-Trust)
-        if ($this->userRepository->findByEmail(new Email($dto->email))) {
-            throw new \DomainException("El correo electrónico ya está registrado.", 409);
+        if ($dto->email !== null && $dto->email !== '') {
+            if ($this->userRepository->findByEmail(new Email($dto->email))) {
+                throw new \DomainException("El correo electrónico ya está registrado.", 409);
+            }
         }
 
         if ($this->userRepository->findByPhone($dto->phone)) {
@@ -43,9 +45,9 @@ final class RegisterNewClientUseCase
             // 1. Insertar en tabla 'user' (email, password_hash, auth_phone)
             // Usamos Value Objects para el hashing automático (Skill 10)
             $hashedPassword = HashedPassword::fromRaw($dto->password);
-            
+
             $userId = $this->userRepository->save([
-                'email'         => $dto->email,
+                'email'         => $dto->email ?? null,
                 'password_hash' => $hashedPassword->getValue(),
                 'auth_phone'    => $dto->phone,
                 'first_name'    => $dto->firstName,
@@ -66,7 +68,7 @@ final class RegisterNewClientUseCase
                 entityId:   $userId,
                 oldValues:  [],
                 newValues:  [
-                    'email' => $dto->email,
+                    'email' => $dto->email ?? null,
                     'phone' => $dto->phone,
                     'first_name' => $dto->firstName,
                     'last_name' => $dto->lastName

@@ -214,8 +214,14 @@ $lazyContainer = new class($logFilePath, $isProduction) {
             \App\Infrastructure\Staffing\Persistence\PdoStaffingRepository::class =>
                 new \App\Infrastructure\Staffing\Persistence\PdoStaffingRepository($this->getPdo()),
 
+            \App\Infrastructure\Booking\Persistence\PdoAppointmentStatusRepository::class =>
+                new \App\Infrastructure\Booking\Persistence\PdoAppointmentStatusRepository($this->getPdo()),
+
             \App\Infrastructure\Booking\Persistence\PdoAppointmentRepository::class =>
-                new \App\Infrastructure\Booking\Persistence\PdoAppointmentRepository($this->getPdo()),
+                new \App\Infrastructure\Booking\Persistence\PdoAppointmentRepository(
+                    $this->getPdo(),
+                    $this->get(\App\Infrastructure\Booking\Persistence\PdoAppointmentStatusRepository::class)
+                ),
 
             \App\Infrastructure\Booking\Persistence\PdoClientProfileRepository::class =>
                 new \App\Infrastructure\Booking\Persistence\PdoClientProfileRepository($this->getPdo()),
@@ -372,6 +378,7 @@ $lazyContainer = new class($logFilePath, $isProduction) {
                     $this->get(\App\Infrastructure\Staffing\Persistence\PdoStaffingRepository::class),
                     $this->get(\App\Application\Shared\Audit\AuditService::class),
                     $this->getPdo(),
+                    $this->get(\App\Infrastructure\Booking\Persistence\PdoAppointmentStatusRepository::class),
                     $this->get(\App\Infrastructure\Integration\WhatsApp\Persistence\PdoWaNotificationQueueRepository::class),
                     $this->get(\App\Domain\Staffing\Services\BusinessHoursPolicy::class)
                 ),
@@ -595,6 +602,7 @@ $lazyContainer = new class($logFilePath, $isProduction) {
                 new \App\Infrastructure\Booking\Http\OperationsController(
                     $this->get(\App\Application\Booking\Operation\ExecuteCheckInUseCase::class),
                     $this->get(\App\Application\Booking\Operation\CompleteServiceUseCase::class),
+                    $this->get(\App\Application\Booking\CancelBooking\CancelAppointmentUseCase::class),
                     $this->get(\App\Application\Booking\Operation\MarkNoShowUseCase::class)
                 ),
 
@@ -606,6 +614,11 @@ $lazyContainer = new class($logFilePath, $isProduction) {
             \App\Infrastructure\Booking\Http\GetClientAppointmentsController::class =>
                 new \App\Infrastructure\Booking\Http\GetClientAppointmentsController(
                     $this->get(\App\Infrastructure\Booking\Persistence\PdoAppointmentRepository::class)
+                ),
+
+            \App\Infrastructure\Booking\Http\AppointmentStatusController::class =>
+                new \App\Infrastructure\Booking\Http\AppointmentStatusController(
+                    $this->get(\App\Domain\Booking\Repositories\AppointmentStatusRepositoryInterface::class)
                 ),
 
             \App\Infrastructure\Booking\Http\RatingController::class =>
@@ -803,6 +816,9 @@ $lazyContainer = new class($logFilePath, $isProduction) {
 
             \App\Domain\Booking\Repositories\AppointmentRepositoryInterface::class =>
                 $this->get(\App\Infrastructure\Booking\Persistence\PdoAppointmentRepository::class),
+
+            \App\Domain\Booking\Repositories\AppointmentStatusRepositoryInterface::class =>
+                $this->get(\App\Infrastructure\Booking\Persistence\PdoAppointmentStatusRepository::class),
 
             \App\Domain\Catalog\Repositories\PromotionRepositoryInterface::class =>
                 $this->get(\App\Infrastructure\Catalog\Persistence\PdoPromotionRepository::class),

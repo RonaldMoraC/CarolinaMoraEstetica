@@ -29,4 +29,21 @@ interface AppointmentRepositoryInterface
      * @return bool true si existe solapamiento, false si está libre.
      */
     public function hasOverlappingAppointment(int $professionalId, string $startTimestamp, string $endTimestamp, ?int $excludeAppointmentId = null): bool;
+
+    /**
+     * Obtiene los servicios asociados a una cita (N:M via appointment_service).
+     *
+     * @param int $appointmentId ID de la cita.
+     * @return array<int, array{service_id: int, service_order: int, base_price: float, duration_minutes: int, cleanup_margin_minutes: int, name: string}>
+     */
+    public function findServicesByAppointmentId(int $appointmentId): array;
+
+    /**
+     * Guarda los servicios de una cita en la tabla appointment_service.
+     *
+     * @param int $appointmentId ID de la cita.
+     * @param array<int, array{service_id: int, service_order: int, base_price: float, duration_minutes: int, cleanup_margin_minutes: int}> $services
+     * @return void
+     */
+    public function saveAppointmentServices(int $appointmentId, array $services): void;
 }

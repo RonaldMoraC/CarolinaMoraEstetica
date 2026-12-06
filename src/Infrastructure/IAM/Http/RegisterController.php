@@ -37,7 +37,8 @@ final class RegisterController
         $lastName  = trim((string)($body['lastName'] ?? ''));
 
         $errors = [];
-        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        // Email es opcional, pero si se proporciona debe ser válido
+        if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $errors[] = 'El correo electrónico no es válido.';
         }
         if (strlen($password) < 8) {
@@ -62,8 +63,9 @@ final class RegisterController
 
         try {
             // 2. Construcción de DTO inmutable con datos ya validados
+            // Email es null si está vacío
             $dto = new RegisterClientDTO(
-                email:     $email,
+                email:     $email === '' ? null : $email,
                 password:  $password,
                 phone:     $phone,
                 firstName: $firstName,

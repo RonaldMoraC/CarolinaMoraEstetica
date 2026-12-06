@@ -60,10 +60,10 @@ class CancelAppointmentUseCase
             throw new DomainException("No tienes permisos para cancelar la cita #{$dto->appointmentId}. La cita pertenece a otro cliente.");
         }
 
-        // 3. Validar estado actual de la cita
+        // 3. Validar estado actual de la cita (usando getStatusCode para catálogo)
         if (!$appointment->canBeCancelled()) {
             throw new DomainException(
-                "La cita #{$dto->appointmentId} no puede ser cancelada. Estado actual: '{$appointment->getAppointmentStatus()}'. " .
+                "La cita #{$dto->appointmentId} no puede ser cancelada. Estado actual: '{$appointment->getStatusCode()}'. " .
                 "Solo se pueden cancelar citas en estado PENDING o CONFIRMED."
             );
         }
@@ -103,18 +103,20 @@ class CancelAppointmentUseCase
                 entityId: $dto->appointmentId,
                 oldValues: [
                     'appointment_id' => $appointment->getAppointmentId(),
-                    'status' => $appointment->getAppointmentStatus()
+                    'status' => $appointment->getStatusCode(),
+                    'status_id' => $appointment->getStatusId()
                 ],
                 newValues: [
                     'appointment_id' => $appointment->getAppointmentId(),
-                    'status' => 'CANCELLED'
+                    'status' => 'CANCELLED',
+                    'status_id' => 7
                 ]
             );
         }
 
         return [
             'appointment_id' => $dto->appointmentId,
-            'previous_status' => $appointment->getAppointmentStatus(),
+            'previous_status' => $appointment->getStatusCode(),
             'new_status' => 'CANCELLED',
             'cancelled_at' => (new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota')))
                 ->format('Y-m-d H:i:s')

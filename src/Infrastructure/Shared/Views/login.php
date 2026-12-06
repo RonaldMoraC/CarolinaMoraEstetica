@@ -135,10 +135,11 @@ if (isset($_GET['logout']) || isset($_GET['expired'])) {
 
             <form id="loginForm" class="space-y-6">
                 <div>
-                    <label for="email" class="block text-[10px] uppercase tracking-widest text-slate-500 dark:text-slate-400 mb-2 font-bold">Correo Electrónico</label>
-                    <input type="email" id="email" name="username" required autocomplete="username"
+                    <label for="identifier" class="block text-[10px] uppercase tracking-widest text-slate-500 dark:text-slate-400 mb-2 font-bold">Correo Electrónico o Teléfono</label>
+                    <input type="text" id="identifier" name="identifier" required autocomplete="username"
                         class="w-full bg-white dark:bg-white/5 border border-slate-300 dark:border-white/10 p-4 text-sm rounded-sm focus:border-brand-gold outline-none transition-all dark:text-white"
-                        placeholder="ejemplo@correo.com">
+                        placeholder="ejemplo@correo.com o +57 321 000 0000">
+                    <p class="text-[10px] text-slate-400 dark:text-slate-500 mt-1">El email es opcional en el registro; puedes usar tu teléfono para entrar.</p>
                 </div>
 
                 <div class="relative">
@@ -211,18 +212,21 @@ if (isset($_GET['logout']) || isset($_GET['expired'])) {
             localStorage.clear();
 
             // UI State: Loading
-            const emailInput = document.getElementById('email');
+            const identifierInput = document.getElementById('identifier');
             const passInput = document.getElementById('password');
-            
+
             errorMessage.classList.add('hidden');
-            emailInput.classList.remove('border-red-500');
+            identifierInput.classList.remove('border-red-500');
             passInput.classList.remove('border-red-500');
-            
-            // Validación básica de email previa
-            const emailValue = emailInput.value.trim();
-            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue)) {
-                emailInput.classList.add('border-red-500');
-                errorMessage.innerText = 'Por favor ingresa un correo válido.';
+
+            // Validación básica: email o teléfono (10 dígitos mínimo)
+            const identifierValue = identifierInput.value.trim();
+            const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifierValue);
+            const isPhone = identifierValue.replace(/\D/g, '').length >= 10;
+
+            if (!isEmail && !isPhone) {
+                identifierInput.classList.add('border-red-500');
+                errorMessage.innerText = 'Por favor ingresa un correo válido o un número de teléfono (mín. 10 dígitos).';
                 errorMessage.classList.remove('hidden');
                 return;
             }
@@ -232,7 +236,8 @@ if (isset($_GET['logout']) || isset($_GET['expired'])) {
             btnSubmit.innerHTML = '<span class="inline-block animate-pulse">Verificando...</span>';
 
             const credentials = {
-                email: emailValue,
+                email: isEmail ? identifierValue : '',
+                phone: isPhone ? identifierValue : '',
                 password: passInput.value
             };
 
@@ -266,9 +271,9 @@ if (isset($_GET['logout']) || isset($_GET['expired'])) {
             } catch (error) {
                 errorMessage.innerText = error.message;
                 errorMessage.classList.remove('hidden');
-                emailInput.classList.add('border-red-500/50');
+                identifierInput.classList.add('border-red-500/50');
                 passInput.classList.add('border-red-500/50');
-                
+
                 btnSubmit.disabled = false;
                 btnSubmit.innerText = originalBtnText;
             }

@@ -96,8 +96,14 @@ ob_start();
 <!-- Tabla de citas del día -->
 <section class="card">
     <div class="recepcion-header" style="margin-bottom: 16px;">
-        <h3 class="card__title" style="margin: 0; border: none; padding: 0;">Agenda del Día</h3>
+        <h3 class="card__title" style="margin: 0; border: none; padding: 0;">Agenda</h3>
+        <input type="date" id="fechaSelector" class="form-control" style="width: auto; max-width: 180px;" value="<?= date('Y-m-d') ?>">
         <span class="fecha-badge" id="fechaHoy"></span>
+    </div>
+    <div class="recepcion-header" style="margin-bottom: 16px; gap: 8px;">
+        <button type="button" class="btn btn--outline btn--sm" data-action="nav-fecha" data-delta="-1" title="Día anterior">← Ayer</button>
+        <button type="button" class="btn btn--primary btn--sm" data-action="ir-hoy" title="Volver a hoy">Hoy</button>
+        <button type="button" class="btn btn--outline btn--sm" data-action="nav-fecha" data-delta="1" title="Día siguiente">Mañana →</button>
     </div>
     <div class="table-container">
         <table class="table">
@@ -139,20 +145,31 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let citas = [];
 
-    // Mostrar fecha de hoy
-    const hoy = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-    document.getElementById('fechaHoy').textContent = '📆 ' + hoy;
+    // Fecha seleccionada (inicializa con hoy)
+    let fechaSeleccionada = new Date();
 
-    // Cargar citas
-    cargarCitasHoy();
+    // Actualizar UI de fecha
+    function actualizarFechaUI() {
+        const fechaStr = fechaSeleccionada.toISOString().split('T')[0]; // YYYY-MM-DD
+        document.getElementById('fechaSelector').value = fechaStr;
+        const fechaFormateada = fechaSeleccionada.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+        document.getElementById('fechaHoy').textContent = '📆 ' + fechaFormateada;
+    }
+
+    // Cargar citas inicial
+    actualizarFechaUI();
+    cargarCitasPorFecha();
 
     /**
-     * Carga las citas del día desde la API
+     * Carga las citas para una fecha específica
+     * @param {string|null} fechaOverride - Formato YYYY-MM-DD, usa fechaSeleccionada si null
      */
-    async function cargarCitasHoy() {
+    async function cargarCitasPorFecha(fechaOverride = null) {
+        const fechaStr = fechaOverride || fechaSeleccionada.toISOString().split('T')[0];
+
         try {
             if (api) {
-                const res = await api.get('/booking/appointments?date=today');
+                const res = await api.get('/booking/appointments?date=' + encodeURIComponent(fechaStr));
                 if (res.success && res.data) {
                     citas = res.data;
                     renderCitas();
@@ -169,6 +186,33 @@ document.addEventListener('DOMContentLoaded', () => {
         actualizarIndicadores();
     }
 
+    // Listener delegado para navegación de fechas (botones Ayer/Hoy/Mañana)
+    // Usamos el contenedor padre que contiene los botones de navegación (segundo section.card)
+    document.querySelector('section.card .recepcion-header + .recepcion-header').parentElement.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+
+        const action = btn.dataset.action;
+        // Solo manejar acciones de navegación, ignorar acciones de tabla (check-in, complete, cancel, noshow)
+        if (action === 'nav-fecha') {
+            const delta = parseInt(btn.dataset.delta, 10);
+            fechaSeleccionada.setDate(fechaSeleccionada.getDate() + delta);
+            actualizarFechaUI();
+            cargarCitasPorFecha();
+        } else if (action === 'ir-hoy') {
+            fechaSeleccionada = new Date();
+            actualizarFechaUI();
+            cargarCitasPorFecha();
+        }
+        // Otras acciones (check-in, complete, cancel, noshow) son manejadas por el listener de la tabla
+    });
+
+    // Listener para cambio directo en el date picker
+    document.getElementById('fechaSelector').addEventListener('change', (e) => {
+        fechaSeleccionada = new Date(e.target.value + 'T00:00:00');
+        cargarCitasPorFecha();
+    });
+
     /**
      * Renderiza la tabla de citas
      */
@@ -176,12 +220,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const tbody = document.getElementById('tablaRecepcion');
 
         if (!citas.length) {
-            tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted p-5">No hay citas programadas para hoy.</td></tr>';
+            const fechaStr = fechaSeleccionada.toLocaleDateString('es-CO', { day: 'numeric', month: 'long' });
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted p-5">No hay citas programadas para ' + fechaStr + '.</td></tr>';
             return;
         }
 
         tbody.innerHTML = citas.map(cita => {
-            const status = STATUS_MAP[cita.appointment_status] || { label: cita.appointment_status, class: 'badge--neutral', flujo: null };
+            const status = STATUS_MAP[cita.status_code] || { label: cita.status_code, class: 'badge--neutral', flujo: null };
             const hora = new Date(cita.scheduled_timestamp.replace(' ', 'T')).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
 
             let accionesHtml = '';
@@ -236,9 +281,9 @@ document.addEventListener('DOMContentLoaded', () => {
      */
     function actualizarIndicadores() {
         const total = citas.length;
-        const enAtencion = citas.filter(c => c.appointment_status === 'IN_PROGRESS').length;
-        const completadas = citas.filter(c => c.appointment_status === 'COMPLETED').length;
-        const noAsistieron = citas.filter(c => c.appointment_status === 'NOSHOW').length;
+        const enAtencion = citas.filter(c => c.status_code === 'IN_PROGRESS').length;
+        const completadas = citas.filter(c => c.status_code === 'COMPLETED').length;
+        const noAsistieron = citas.filter(c => c.status_code === 'NOSHOW').length;
 
         document.getElementById('totalHoy').textContent = total;
         document.getElementById('enAtencion').textContent = enAtencion;
@@ -277,7 +322,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         'noshow': 'Cita marcada como No Asistió.',
                     };
                     if (alerts) alerts.success(mensajes[accion]);
-                    await cargarCitasHoy();
+                    await cargarCitasPorFecha();
                     return;
                 }
             }

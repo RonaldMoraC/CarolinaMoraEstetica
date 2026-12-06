@@ -49,6 +49,9 @@ final class GetClientAppointmentsController
         try {
             $appointments = $this->appointmentRepository->findByClientId($clientId);
 
+            // Enriquecer citas con servicios (N:M)
+            $appointments = $this->enrichWithServices($appointments);
+
             ResponseHelper::json(
                 statusCode: 200,
                 success: true,
@@ -64,5 +67,32 @@ final class GetClientAppointmentsController
                 instance: '/api/v1/app/appointments'
             );
         }
+    }
+
+    /**
+     * Enriquece el array de citas con la información de servicios asociados.
+     *
+     * @param array<int, array> $appointments
+     * @return array<int, array>
+     */
+    private function enrichWithServices(array $appointments): array
+    {
+        foreach ($appointments as &$appointment) {
+            $appointmentId = $appointment['id'] ?? $appointment['appointment_id'] ?? 0;
+            if ($appointmentId > 0) {
+                $services = $this->appointmentRepository->findServicesByAppointmentId($appointmentId);
+                if (!empty($services)) {
+                    $appointment['services'] = array_map(function ($s) {
+                        return [
+                            'service_id' => (int) $s['service_id'],
+                            'name' => $s['name'] ?? '',
+                            'duration_minutes' => (int) $s['duration_minutes'],
+                            'base_price' => (float) $s['base_price'],
+                        ];
+                    }, $services);
+                }
+            }
+        }
+        return $appointments;
     }
 }

@@ -4,24 +4,27 @@ namespace App\Infrastructure\Booking\Persistence;
 
 use App\Domain\Booking\Repositories\AppointmentRepositoryInterface;
 use App\Domain\Booking\Entities\Appointment;
+use App\Domain\Booking\Repositories\AppointmentStatusRepositoryInterface;
 use App\Infrastructure\Shared\Errors\Exceptions\ConflictException;
 use App\Domain\Shared\Exceptions\DomainException;
 use PDO;
 use PDOException;
 
 /**
- * PdoAppointmentRepository â¬ Implementación de Infraestructura
+ * PdoAppointmentRepository — Implementación de Infraestructura
  *
  * Persiste y recupera citas contra MySQL usando PDO con sentencias preparadas.
- * sentencias preparadas (Skill 10).
+ * Usa el catálogo appointment_status para transiciones de estado validadas dinámicamente.
  */
-final class PdoAppointmentRepository implements AppointmentRepositoryInterface // Implementa la interfaz
+final class PdoAppointmentRepository implements AppointmentRepositoryInterface
 {
     private PDO $pdo;
+    private AppointmentStatusRepositoryInterface $statusRepo;
 
-    public function __construct(PDO $pdo)
+    public function __construct(PDO $pdo, AppointmentStatusRepositoryInterface $statusRepo)
     {
         $this->pdo = $pdo;
+        $this->statusRepo = $statusRepo;
     }
 
     /**
@@ -29,29 +32,57 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
      */
     public function findById(int $appointmentId): ?Appointment
     {
-        $sql = "SELECT a.* FROM appointment a WHERE a.appointment_id = :id LIMIT 1";
+        $sql = "SELECT a.*, ast.status_code, ast.label AS status_label, ast.color_hex, ast.blocks_schedule, ast.is_final_state
+                FROM appointment a
+                JOIN appointment_status ast ON ast.status_id = a.status_id
+                WHERE a.appointment_id = :id LIMIT 1";
         $stmt = $this->pdo->prepare($sql);
         $stmt->bindValue(':id', $appointmentId, PDO::PARAM_INT);
         $stmt->execute();
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        return $row !== false ? $this->hydrate($row) : null;
+
+        if ($row === false) {
+            return null;
+        }
+
+        $appointment = $this->hydrate($row);
+
+        // Cargar servicios asociados desde appointment_service
+        $services = $this->findServicesByAppointmentId($appointmentId);
+        if (!empty($services)) {
+            $servicesData = [];
+            foreach ($services as $svc) {
+                $servicesData[] = [
+                    'service_id' => $svc['service_id'],
+                    'service_order' => $svc['service_order'],
+                    'base_price' => (float) $svc['base_price'],
+                    'duration_minutes' => (int) $svc['duration_minutes'],
+                    'cleanup_margin_minutes' => (int) $svc['cleanup_margin_minutes'],
+                ];
+            }
+            $appointment->setServices($servicesData);
+        }
+
+        return $appointment;
     }
 
     /**
      * @inheritDoc
      */
-
-
     public function findByClientId(int $clientProfileId): array
     {
-        $sql = "SELECT a.*, s.name AS service_name, s.base_price AS service_price,
+        $sql = "SELECT a.*, ast.status_code, ast.label AS status_label, ast.color_hex, ast.blocks_schedule, ast.is_final_state,
+                       s.name AS service_name, s.base_price AS service_price,
                        s.duration_minutes, sc.name AS category_name,
                        pp.public_biography,
                        TRIM(CONCAT_WS(' ', u_prof.first_name, u_prof.last_name)) AS professional_name,
                        b.branch_name,
                        sr.rating_id, sr.score AS rating_score, sr.comments AS rating_comments,
-                       (SELECT ah.change_reason FROM appointment_history ah WHERE ah.appointment_id = a.appointment_id AND ah.new_status = 'CANCELLED' ORDER BY ah.history_id DESC LIMIT 1) AS history_cancel_reason
+                       (SELECT ah.change_reason FROM appointment_history ah
+                        WHERE ah.appointment_id = a.appointment_id AND ah.new_status_id = 7
+                        ORDER BY ah.history_id DESC LIMIT 1) AS history_cancel_reason
                 FROM appointment a
+                JOIN appointment_status ast ON ast.status_id = a.status_id
                 LEFT JOIN service s ON s.service_id = a.service_id
                 LEFT JOIN service_category sc ON sc.category_id = s.category_id
                 LEFT JOIN professional_profile pp ON pp.professional_profile_id = a.professional_profile_id
@@ -78,10 +109,14 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
      */
     public function hasConflictingAppointment(int $professionalId, string $startTimestamp, string $endTimestamp): bool
     {
+        // Obtener status_ids que bloquean agenda (blocks_schedule = 1)
+        $blockingStatusIds = $this->getBlockingStatusIds();
+        $placeholders = implode(',', array_map(fn($i) => ":statusId$i", range(0, count($blockingStatusIds) - 1)));
+
         $sql = "SELECT COUNT(*)
                 FROM appointment
                 WHERE professional_profile_id = :professionalId
-                  AND appointment_status NOT IN ('CANCELLED', 'NOSHOW')
+                  AND status_id NOT IN ($placeholders)
                   AND (
                         scheduled_timestamp < :endTimestamp
                         AND estimated_end_timestamp > :startTimestamp
@@ -91,6 +126,11 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
         $stmt->bindValue(':professionalId', $professionalId, PDO::PARAM_INT);
         $stmt->bindValue(':startTimestamp', $startTimestamp, PDO::PARAM_STR);
         $stmt->bindValue(':endTimestamp', $endTimestamp, PDO::PARAM_STR);
+
+        // Bind status_ids using named parameters
+        foreach ($blockingStatusIds as $index => $statusId) {
+            $stmt->bindValue(":statusId$index", $statusId, PDO::PARAM_INT);
+        }
         $stmt->execute();
 
         return (int) $stmt->fetchColumn() > 0;
@@ -101,25 +141,27 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
      */
     public function save(Appointment $appointment): int
     {
+        $primaryServiceId = $appointment->getServiceId();
+
         $sql = "INSERT INTO appointment (
                     client_profile_id, professional_profile_id, service_id, branch_id,
                     promotion_id, scheduled_timestamp, estimated_end_timestamp,
-                    appointment_status, total_price, final_price, notes
+                    status_id, total_price, final_price, notes
                 ) VALUES (
                     :clientId, :professionalId, :serviceId, :branchId,
                     :promotionId, :scheduledTs, :estimatedEndTs,
-                    :status, :totalPrice, :finalPrice, :notes
+                    :statusId, :totalPrice, :finalPrice, :notes
                 )";
 
         $stmt = $this->pdo->prepare($sql);
         $stmt->bindValue(':clientId', $appointment->getClientProfileId(), PDO::PARAM_INT);
         $stmt->bindValue(':professionalId', $appointment->getProfessionalProfileId(), PDO::PARAM_INT);
-        $stmt->bindValue(':serviceId', $appointment->getServiceId(), PDO::PARAM_INT);
+        $stmt->bindValue(':serviceId', $primaryServiceId, PDO::PARAM_INT);
         $stmt->bindValue(':branchId', $appointment->getBranchId(), PDO::PARAM_INT);
         $stmt->bindValue(':promotionId', $appointment->getPromotionId(), $appointment->getPromotionId() === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
         $stmt->bindValue(':scheduledTs', $appointment->getScheduledTimestamp()->format('Y-m-d H:i:s'), PDO::PARAM_STR);
         $stmt->bindValue(':estimatedEndTs', $appointment->getEstimatedEndTimestamp()->format('Y-m-d H:i:s'), PDO::PARAM_STR);
-        $stmt->bindValue(':status', $appointment->getAppointmentStatus(), PDO::PARAM_STR);
+        $stmt->bindValue(':statusId', $appointment->getStatusId(), PDO::PARAM_INT);
         $stmt->bindValue(':totalPrice', $appointment->getTotalPrice(), PDO::PARAM_STR);
         $stmt->bindValue(':finalPrice', $appointment->getFinalPrice(), PDO::PARAM_STR);
         $stmt->bindValue(':notes', $appointment->getNotes(), $appointment->getNotes() === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
@@ -127,6 +169,13 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
         $stmt->execute();
         $id = (int) $this->pdo->lastInsertId();
         $appointment->setAppointmentId($id);
+
+        // Guardar servicios en tabla de unión appointment_service
+        $services = $appointment->getServices();
+        if (!empty($services)) {
+            $this->saveAppointmentServices($id, $services);
+        }
+
         return $id;
     }
 
@@ -138,7 +187,6 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
         $appointment = new Appointment(
             (int)$row['client_profile_id'],
             (int)$row['professional_profile_id'],
-            (int)$row['service_id'],
             (int)$row['branch_id'],
             $scheduled,
             $estimated,
@@ -146,7 +194,9 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
             (float)$row['final_price'],
             isset($row['promotion_id']) ? (int)$row['promotion_id'] : null,
             $row['notes'],
-            $row['appointment_status']
+            (int)$row['status_id'],
+            (string)$row['status_code'],
+            [] // servicios se cargan después
         );
         $appointment->setAppointmentId((int)$row['appointment_id']);
         return $appointment;
@@ -155,61 +205,64 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
     /**
      * @inheritDoc
      */
-    public function updateStatus(int $appointmentId, string $newStatus, int $actorId, string $reason): bool
+    public function updateStatus(int $appointmentId, string $newStatusCode, int $actorId, string $reason): bool
     {
         try {
-            // Skill 2: Nivel de aislamiento para consistencia total
             $this->pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
             $this->pdo->beginTransaction();
 
-            // Skill 2: Verificación de existencia con bloqueo pesimista (FOR UPDATE)
-            $checkSql = "SELECT appointment_status FROM appointment WHERE appointment_id = :id FOR UPDATE";
+            // Obtener estado actual con bloqueo pesimista
+            $checkSql = "SELECT a.status_id, a.appointment_status, ast.status_code
+                         FROM appointment a
+                         JOIN appointment_status ast ON ast.status_id = a.status_id
+                         WHERE a.appointment_id = :id FOR UPDATE";
             $checkStmt = $this->pdo->prepare($checkSql);
             $checkStmt->bindValue(':id', $appointmentId, PDO::PARAM_INT);
             $checkStmt->execute();
-            $previousStatus = $checkStmt->fetchColumn();
+            $row = $checkStmt->fetch(PDO::FETCH_ASSOC);
 
-            if ($previousStatus === false) {
+            if ($row === false) {
                 $this->pdo->rollBack();
-                return false; // Cita no encontrada
+                return false;
             }
 
-            // Validar transiciones de estado permitidas (State Machine Guard)
-            $allowedTransitions = [
-                'PENDING'     => ['CONFIRMED', 'CANCELLED'],
-                'CONFIRMED'   => ['IN_PROGRESS', 'CANCELLED', 'NOSHOW'],
-                'IN_PROGRESS' => ['COMPLETED'],
-                'COMPLETED'   => [],
-                'CANCELLED'   => [],
-                'NOSHOW'      => [],
-            ];
+            $currentStatusId = (int)$row['status_id'];
+            $currentStatusCode = (string)$row['status_code'];
 
-            if ($previousStatus !== $newStatus) {
-                $validNextStates = $allowedTransitions[$previousStatus] ?? [];
-                if (!in_array($newStatus, $validNextStates, true)) {
+            // Validar transición usando el catálogo
+            if ($currentStatusCode !== $newStatusCode) {
+                if (!$this->statusRepo->isValidTransition($currentStatusCode, $newStatusCode)) {
                     $this->pdo->rollBack();
-                    throw new DomainException("Transición de estado inválida: no se puede cambiar de '{$previousStatus}' a '{$newStatus}'.");
+                    throw new DomainException("Transición de estado inválida: no se puede cambiar de '{$currentStatusCode}' a '{$newStatusCode}'.");
                 }
             }
 
+            // Obtener status_id del nuevo estado
+            $newStatus = $this->statusRepo->findByCode($newStatusCode);
+            if ($newStatus === null) {
+                $this->pdo->rollBack();
+                throw new DomainException("Estado destino '{$newStatusCode}' no encontrado en catálogo.");
+            }
+            $newStatusId = $newStatus->getStatusId();
+
             // Actualizar estado en appointment
-            $updateSql = "UPDATE appointment SET appointment_status = :status, updated_at = NOW() WHERE appointment_id = :id";
+            $updateSql = "UPDATE appointment SET status_id = :statusId, updated_at = NOW() WHERE appointment_id = :id";
             $updateStmt = $this->pdo->prepare($updateSql);
-            $updateStmt->bindValue(':status', $newStatus, PDO::PARAM_STR);
+            $updateStmt->bindValue(':statusId', $newStatusId, PDO::PARAM_INT);
             $updateStmt->bindValue(':id', $appointmentId, PDO::PARAM_INT);
             $updateStmt->execute();
 
-            // Skill 9: Registrar en appointment_history (audit trail)
+            // Registrar en appointment_history (audit trail)
             $historySql = "INSERT INTO appointment_history (
-                                appointment_id, changed_by_user_id, previous_status, new_status, change_reason
+                                appointment_id, changed_by_user_id, previous_status_id, new_status_id, change_reason
                             ) VALUES (
-                                :appointmentId, :userId, :prevStatus, :newStatus, :reason
+                                :appointmentId, :userId, :prevStatusId, :newStatusId, :reason
                             )";
             $historyStmt = $this->pdo->prepare($historySql);
             $historyStmt->bindValue(':appointmentId', $appointmentId, PDO::PARAM_INT);
             $historyStmt->bindValue(':userId', $actorId, PDO::PARAM_INT);
-            $historyStmt->bindValue(':prevStatus', $previousStatus, PDO::PARAM_STR);
-            $historyStmt->bindValue(':newStatus', $newStatus, PDO::PARAM_STR);
+            $historyStmt->bindValue(':prevStatusId', $currentStatusId, PDO::PARAM_INT);
+            $historyStmt->bindValue(':newStatusId', $newStatusId, PDO::PARAM_INT);
             $historyStmt->bindValue(':reason', $reason, PDO::PARAM_STR);
             $historyStmt->execute();
 
@@ -220,11 +273,10 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
             if ($this->pdo->inTransaction()) {
                 $this->pdo->rollBack();
             }
-            // Skill 2: Captura específica de bloqueos (Deadlock o Lock Wait Timeout)
             if ($e->getCode() === '40001' || $e->getCode() === 'HY000') {
                 throw new ConflictException("El recurso está bloqueado temporalmente por otra operación administrativa.", 409);
             }
-            throw $e; // Re-lanzar otras excepciones PDO
+            throw $e;
         }
     }
 
@@ -233,7 +285,7 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
      */
     public function checkIn(int $appointmentId, int $actorId): bool
     {
-        return $this->updateStatus($appointmentId, 'IN_PROGRESS', $actorId, 'Check-in realizado por recepción.');
+        return $this->updateStatus($appointmentId, 'CHECKED_IN', $actorId, 'Check-in realizado por recepción.');
     }
 
     /**
@@ -269,8 +321,9 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
             $this->pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
             $this->pdo->beginTransaction();
 
-            $checkSql = "SELECT professional_profile_id, scheduled_timestamp, estimated_end_timestamp, appointment_status 
-                         FROM appointment 
+            $checkSql = "SELECT professional_profile_id, scheduled_timestamp, estimated_end_timestamp, status_id, ast.status_code
+                         FROM appointment a
+                         JOIN appointment_status ast ON ast.status_id = a.status_id
                          WHERE appointment_id = :id FOR UPDATE";
             $checkStmt = $this->pdo->prepare($checkSql);
             $checkStmt->bindValue(':id', $appointmentId, PDO::PARAM_INT);
@@ -282,27 +335,34 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
                 return false;
             }
 
-            $currentStatus = (string)$row['appointment_status'];
-            if (!in_array($currentStatus, ['PENDING', 'CONFIRMED'], true)) {
+            $currentStatusCode = (string)$row['status_code'];
+            if (!in_array($currentStatusCode, ['PENDING', 'CONFIRMED'], true)) {
                 $this->pdo->rollBack();
-                throw new DomainException("La cita #{$appointmentId} no puede ser reprogramada en su estado actual: '{$currentStatus}'.");
+                throw new DomainException("La cita #{$appointmentId} no puede ser reprogramada en su estado actual: '{$currentStatusCode}'.");
             }
 
             $profId = (int)$row['professional_profile_id'];
             $oldStart = (string)$row['scheduled_timestamp'];
 
-            // Skill 2: Verificar colisión con otras citas activas del mismo profesional
-            $conflictSql = "SELECT COUNT(*) FROM appointment 
+            // Verificar colisión con otras citas activas del mismo profesional
+            $blockingStatusIds = $this->getBlockingStatusIds();
+            $placeholders = implode(',', array_map(fn($i) => ":statusId$i", range(0, count($blockingStatusIds) - 1)));
+
+            $conflictSql = "SELECT COUNT(*) FROM appointment
                             WHERE professional_profile_id = :prof_id
                               AND appointment_id != :id
                               AND scheduled_timestamp < :newEnd
                               AND estimated_end_timestamp > :newStart
-                              AND appointment_status NOT IN ('CANCELLED', 'NOSHOW')";
+                              AND status_id NOT IN ($placeholders)";
             $conflictStmt = $this->pdo->prepare($conflictSql);
             $conflictStmt->bindValue(':prof_id', $profId, PDO::PARAM_INT);
             $conflictStmt->bindValue(':id', $appointmentId, PDO::PARAM_INT);
             $conflictStmt->bindValue(':newEnd', $newEndTimestamp, PDO::PARAM_STR);
             $conflictStmt->bindValue(':newStart', $newStartTimestamp, PDO::PARAM_STR);
+
+            foreach ($blockingStatusIds as $index => $statusId) {
+                $conflictStmt->bindValue(":statusId$index", $statusId, PDO::PARAM_INT);
+            }
             $conflictStmt->execute();
 
             if ((int)$conflictStmt->fetchColumn() > 0) {
@@ -310,8 +370,8 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
                 throw new ConflictException("El especialista seleccionado ya cuenta con un servicio agendado o en progreso en el rango horario solicitado.", 409);
             }
 
-            // Actualizar fecha y hora en la tabla appointment
-            $updateSql = "UPDATE appointment 
+            // Actualizar fecha y hora
+            $updateSql = "UPDATE appointment
                           SET scheduled_timestamp = :newStart,
                               estimated_end_timestamp = :newEnd,
                               updated_at = NOW()
@@ -322,18 +382,18 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
             $updateStmt->bindValue(':id', $appointmentId, PDO::PARAM_INT);
             $updateStmt->execute();
 
-            // Skill 9: Registrar en appointment_history (audit trail)
+            // Registrar en appointment_history
             $historyReason = $reason !== '' ? $reason : "Reprogramación de cita de {$oldStart} a {$newStartTimestamp}";
             $historySql = "INSERT INTO appointment_history (
-                                appointment_id, changed_by_user_id, previous_status, new_status, change_reason
+                                appointment_id, changed_by_user_id, previous_status_id, new_status_id, change_reason
                             ) VALUES (
-                                :appointmentId, :userId, :prevStatus, :newStatus, :reason
+                                :appointmentId, :userId, :prevStatusId, :newStatusId, :reason
                             )";
             $historyStmt = $this->pdo->prepare($historySql);
             $historyStmt->bindValue(':appointmentId', $appointmentId, PDO::PARAM_INT);
             $historyStmt->bindValue(':userId', $actorId, PDO::PARAM_INT);
-            $historyStmt->bindValue(':prevStatus', $currentStatus, PDO::PARAM_STR);
-            $historyStmt->bindValue(':newStatus', $currentStatus, PDO::PARAM_STR);
+            $historyStmt->bindValue(':prevStatusId', (int)$row['status_id'], PDO::PARAM_INT);
+            $historyStmt->bindValue(':newStatusId', (int)$row['status_id'], PDO::PARAM_INT); // mismo estado, solo cambia fecha
             $historyStmt->bindValue(':reason', $historyReason, PDO::PARAM_STR);
             $historyStmt->execute();
 
@@ -356,13 +416,14 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
      */
     public function hasOverlappingAppointment(int $professionalId, string $startTimestamp, string $endTimestamp, ?int $excludeAppointmentId = null): bool
     {
-        // Dos citas se solapan si A_start < B_end Y B_start < A_end
-        // Solo consideramos citas activas (no canceladas ni inasistencias).
+        $blockingStatusIds = $this->getBlockingStatusIds();
+        $placeholders = implode(',', array_map(fn($i) => ":statusId$i", range(0, count($blockingStatusIds) - 1)));
+
         $sql = "SELECT COUNT(*) FROM appointment
                 WHERE professional_profile_id = :prof_id
                   AND scheduled_timestamp < :endTs
                   AND estimated_end_timestamp > :startTs
-                  AND appointment_status NOT IN ('CANCELLED', 'NOSHOW')";
+                  AND status_id NOT IN ($placeholders)";
 
         if ($excludeAppointmentId !== null) {
             $sql .= " AND appointment_id != :exclude_id";
@@ -372,6 +433,11 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
         $stmt->bindValue(':prof_id', $professionalId, PDO::PARAM_INT);
         $stmt->bindValue(':startTs', $startTimestamp, PDO::PARAM_STR);
         $stmt->bindValue(':endTs', $endTimestamp, PDO::PARAM_STR);
+
+        foreach ($blockingStatusIds as $index => $statusId) {
+            $stmt->bindValue(":statusId$index", $statusId, PDO::PARAM_INT);
+        }
+
         if ($excludeAppointmentId !== null) {
             $stmt->bindValue(':exclude_id', $excludeAppointmentId, PDO::PARAM_INT);
         }
@@ -393,7 +459,12 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
                     a.branch_id,
                     a.scheduled_timestamp,
                     a.estimated_end_timestamp,
-                    a.appointment_status,
+                    a.status_id,
+                    ast.status_code,
+                    ast.label AS status_label,
+                    ast.color_hex,
+                    ast.blocks_schedule,
+                    ast.is_final_state,
                     a.total_price,
                     a.final_price,
                     a.notes,
@@ -407,6 +478,7 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
                     u_prof.last_name AS professional_last_name,
                     b.branch_name
                 FROM appointment a
+                JOIN appointment_status ast ON ast.status_id = a.status_id
                 JOIN service s ON s.service_id = a.service_id
                 JOIN service_category sc ON sc.category_id = s.category_id
                 JOIN user u_cli ON u_cli.user_id = a.client_profile_id
@@ -441,7 +513,12 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
                 'branch_id'               => (int) $row['branch_id'],
                 'scheduled_timestamp'     => $row['scheduled_timestamp'],
                 'estimated_end_timestamp' => $row['estimated_end_timestamp'],
-                'appointment_status'      => $row['appointment_status'],
+                'status_id'               => (int) $row['status_id'],
+                'status_code'             => $row['status_code'],
+                'status_label'            => $row['status_label'],
+                'color_hex'               => $row['color_hex'],
+                'blocks_schedule'         => (bool) $row['blocks_schedule'],
+                'is_final_state'          => (bool) $row['is_final_state'],
                 'total_price'             => (float) $row['total_price'],
                 'final_price'             => (float) $row['final_price'],
                 'notes'                   => $row['notes'],
@@ -467,11 +544,97 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
         $todayEnd = $now->format('Y-m-d') . ' 23:59:59';
         return $this->getAppointmentsForDateRange($todayStart, $todayEnd);
     }
+
+    /**
+     * @inheritDoc
+     */
+    public function findServicesByAppointmentId(int $appointmentId): array
+    {
+        $sql = "SELECT
+                    apps.service_id,
+                    apps.service_order,
+                    apps.base_price_at_booking AS base_price,
+                    apps.duration_minutes_at_booking AS duration_minutes,
+                    apps.cleanup_margin_at_booking AS cleanup_margin_minutes,
+                    s.name
+                FROM appointment_service apps
+                JOIN service s ON s.service_id = apps.service_id
+                WHERE apps.appointment_id = :appointmentId
+                ORDER BY apps.service_order ASC";
+
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->bindValue(':appointmentId', $appointmentId, PDO::PARAM_INT);
+        $stmt->execute();
+
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function saveAppointmentServices(int $appointmentId, array $services): void
+    {
+        $deleteSql = "DELETE FROM appointment_service WHERE appointment_id = :appointmentId";
+        $deleteStmt = $this->pdo->prepare($deleteSql);
+        $deleteStmt->bindValue(':appointmentId', $appointmentId, PDO::PARAM_INT);
+        $deleteStmt->execute();
+
+        if (empty($services)) {
+            return;
+        }
+
+        $insertSql = "INSERT INTO appointment_service (
+                        appointment_id, service_id, service_order,
+                        base_price_at_booking, duration_minutes_at_booking, cleanup_margin_at_booking
+                      ) VALUES (
+                        :appointmentId, :serviceId, :serviceOrder,
+                        :basePrice, :durationMinutes, :cleanupMargin
+                      )";
+
+        $insertStmt = $this->pdo->prepare($insertSql);
+
+        foreach ($services as $service) {
+            $insertStmt->bindValue(':appointmentId', $appointmentId, PDO::PARAM_INT);
+            $insertStmt->bindValue(':serviceId', $service['service_id'], PDO::PARAM_INT);
+            $insertStmt->bindValue(':serviceOrder', $service['service_order'], PDO::PARAM_INT);
+            $insertStmt->bindValue(':basePrice', $service['base_price'], PDO::PARAM_STR);
+            $insertStmt->bindValue(':durationMinutes', $service['duration_minutes'], PDO::PARAM_INT);
+            $insertStmt->bindValue(':cleanupMargin', $service['cleanup_margin_minutes'], PDO::PARAM_INT);
+            $insertStmt->execute();
+        }
+    }
+
+    /**
+     * Obtiene los status_id de estados que bloquean la agenda (blocks_schedule = 1).
+     * Se cachea para evitar consultas repetidas.
+     *
+     * @return int[]
+     */
+    private function getBlockingStatusIds(): array
+    {
+        static $cache = null;
+        if ($cache !== null) {
+            return $cache;
+        }
+
+        $allStatuses = $this->statusRepo->findAllActive();
+        $cache = [];
+        foreach ($allStatuses as $status) {
+            if ($status->getBlocksSchedule()) {
+                $cache[] = $status->getStatusId();
+            }
+        }
+        return $cache;
+    }
+
     private function hydrateToArray(array $row): array
     {
-        // Ensure scheduled_timestamp is a string before passing to DateTimeImmutable
         $scheduledTimestamp = (string) $row['scheduled_timestamp'];
         $scheduled = new \DateTimeImmutable($scheduledTimestamp, new \DateTimeZone('America/Bogota'));
+
+        // Usar status_code y color_hex del catálogo
+        $statusCode = $row['status_code'] ?? $row['appointment_status'] ?? 'PENDING';
+        $colorHex = $row['color_hex'] ?? '#64748B';
 
         return [
             'id'                 => (int) $row['appointment_id'],
@@ -480,8 +643,10 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
             'date'               => $scheduled->format('Y-m-d'),
             'time'               => $scheduled->format('H:i'),
             'fecha_formateada'   => $scheduled->format('d \d\e F \d\e Y'),
-            'status'             => strtolower($row['appointment_status']),
-            'estado'             => $row['appointment_status'],
+            'status'             => strtolower($statusCode),
+            'estado'             => $statusCode,
+            'status_label'       => $row['status_label'] ?? $statusCode,
+            'color_hex'          => $colorHex,
             'price'              => (float) ($row['final_price'] ?? $row['total_price'] ?? 0),
             'precio'             => (float) ($row['total_price'] ?? 0),
             'branch_name'        => $row['branch_name'] ?? '',
@@ -493,12 +658,10 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface /
             'rating_id'          => isset($row['rating_id']) && $row['rating_id'] !== null ? (int)$row['rating_id'] : null,
             'rating_score'       => isset($row['rating_score']) && $row['rating_score'] !== null ? (int)$row['rating_score'] : null,
             'rating_comments'    => $row['rating_comments'] ?? null,
-            'cancellation_reason' => isset($row['cancellation_reason']) && trim((string)$row['cancellation_reason']) !== '' 
-                ? trim((string)$row['cancellation_reason']) 
+            'cancellation_reason' => isset($row['cancellation_reason']) && trim((string)$row['cancellation_reason']) !== ''
+                ? trim((string)$row['cancellation_reason'])
                 : (isset($row['history_cancel_reason']) && trim((string)$row['history_cancel_reason']) !== '' ? trim((string)$row['history_cancel_reason']) : null),
             'created_at'         => isset($row['created_at']) ? (string)$row['created_at'] : null,
         ];
     }
-
-
 }

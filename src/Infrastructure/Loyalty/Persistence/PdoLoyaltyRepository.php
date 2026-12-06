@@ -36,8 +36,9 @@ final class PdoLoyaltyRepository implements LoyaltyRepositoryInterface
                 COALESCE(SUM(a.final_price), 0) AS total_spent,
                 CONCAT(u.first_name, ' ', u.last_name) AS client_name
             FROM user u
-            LEFT JOIN appointment a ON a.client_profile_id = u.user_id 
-                                   AND a.appointment_status = 'COMPLETED'
+            LEFT JOIN appointment a ON a.client_profile_id = u.user_id
+            LEFT JOIN appointment_status st ON a.status_id = st.status_id
+                                   AND st.status_code = 'COMPLETED'
             WHERE u.user_id = :clientId
             GROUP BY u.user_id, u.first_name, u.last_name
         ";
@@ -75,9 +76,10 @@ final class PdoLoyaltyRepository implements LoyaltyRepositoryInterface
                 a.scheduled_timestamp,
                 a.final_price
             FROM appointment a
+            INNER JOIN appointment_status st ON a.status_id = st.status_id
             INNER JOIN service s ON s.service_id = a.service_id
             WHERE a.client_profile_id = :clientId
-              AND a.appointment_status = 'COMPLETED'
+              AND st.status_code = 'COMPLETED'
             ORDER BY a.scheduled_timestamp DESC
             LIMIT :lim
         ";

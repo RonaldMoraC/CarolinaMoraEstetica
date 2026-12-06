@@ -63,7 +63,7 @@ class RescheduleAppointmentUseCase
         // 3. Validar estado reprogramable
         if (!$appointment->canBeRescheduled()) {
             throw new DomainException(
-                "La cita #{$dto->appointmentId} no puede ser reprogramada en su estado actual: '{$appointment->getAppointmentStatus()}'. " .
+                "La cita #{$dto->appointmentId} no puede ser reprogramada en su estado actual: '{$appointment->getStatusCode()}'. " .
                 "Solo se pueden reprogramar citas en estado PENDING o CONFIRMED."
             );
         }
@@ -167,7 +167,7 @@ class RescheduleAppointmentUseCase
             'previous_start'          => $oldStartFormatted,
             'new_scheduled_timestamp' => $newStartFormatted,
             'new_estimated_end'       => $newEndFormatted,
-            'status'                  => $appointment->getAppointmentStatus(),
+            'status'                  => $appointment->getStatusCode(),
             'message'                 => 'Cita reprogramada exitosamente.'
         ];
     }

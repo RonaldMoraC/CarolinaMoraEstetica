@@ -43,11 +43,26 @@ final class CreateAppointmentUseCaseTest extends TestCase
         ]);
     }
 
+    private function setupStatusRepo(\PHPUnit\Framework\MockObject\MockObject $statusRepo): void
+    {
+        $statusRepo->method('findByCode')->willReturnCallback(function (string $code) {
+            if ($code === 'PENDING') {
+                return new \App\Domain\Booking\Entities\AppointmentStatus(1, 'PENDING', 'Pendiente', null, '#ff0000', 0, true, false, true);
+            }
+            if ($code === 'CONFIRMED') {
+                return new \App\Domain\Booking\Entities\AppointmentStatus(2, 'CONFIRMED', 'Confirmada', null, '#00ff00', 1, true, false, true);
+            }
+            return null;
+        });
+    }
+
     public function test_rejects_appointment_when_there_is_a_conflicting_existing_booking(): void
     {
         $appointmentRepo = $this->createMock(AppointmentRepositoryInterface::class);
         $serviceRepo = $this->createMock(ServiceRepositoryInterface::class);
         $staffingRepo = $this->createMock(StaffingRepositoryInterface::class);
+        $statusRepo = $this->createMock(\App\Domain\Booking\Repositories\AppointmentStatusRepositoryInterface::class);
+        $this->setupStatusRepo($statusRepo);
 
         $auditLogRepo = $this->createMock(AuditLogRepositoryInterface::class);
         $auditService = new AuditService($auditLogRepo);
@@ -83,7 +98,8 @@ final class CreateAppointmentUseCaseTest extends TestCase
             $serviceRepo,
             $staffingRepo,
             $auditService,
-            $pdo
+            $pdo,
+            $statusRepo
         );
 
         $dto = new CreateAppointmentDTO(
@@ -107,6 +123,7 @@ final class CreateAppointmentUseCaseTest extends TestCase
         $serviceRepo = $this->createMock(ServiceRepositoryInterface::class);
         $staffingRepo = $this->createMock(StaffingRepositoryInterface::class);
         $notificationRepo = $this->createMock(NotificationQueueRepositoryInterface::class);
+        $statusRepo = $this->createMock(\App\Domain\Booking\Repositories\AppointmentStatusRepositoryInterface::class);
 
         $auditLogRepo = $this->createMock(AuditLogRepositoryInterface::class);
         $auditService = new AuditService($auditLogRepo);
@@ -181,12 +198,27 @@ final class CreateAppointmentUseCaseTest extends TestCase
             )
             ->willReturn(1);
 
+        $statusRepo->method('findByCode')->willReturn(
+            new \App\Domain\Booking\Entities\AppointmentStatus(
+                2,
+                'CONFIRMED',
+                'Confirmada',
+                null,
+                '#00ff00',
+                1,
+                true,
+                false,
+                true
+            )
+        );
+
         $useCase = new CreateAppointmentUseCase(
             $appointmentRepo,
             $serviceRepo,
             $staffingRepo,
             $auditService,
             $pdo,
+            $statusRepo,
             $notificationRepo
         );
 
@@ -196,7 +228,8 @@ final class CreateAppointmentUseCaseTest extends TestCase
             professionalProfileId: 10,
             branchId: 1,
             scheduledDate: '2030-09-02',
-            scheduledTime: '09:00'
+            scheduledTime: '09:00',
+            initialStatus: 'CONFIRMED'
         );
 
         $result = $useCase->execute($dto);
@@ -216,13 +249,16 @@ final class CreateAppointmentUseCaseTest extends TestCase
         $staffingRepo = $this->createMock(StaffingRepositoryInterface::class);
         $auditService = new AuditService($this->createMock(AuditLogRepositoryInterface::class));
         $pdo = $this->createMock(PDO::class);
+        $statusRepo = $this->createMock(\App\Domain\Booking\Repositories\AppointmentStatusRepositoryInterface::class);
+        $this->setupStatusRepo($statusRepo);
 
         $useCase = new CreateAppointmentUseCase(
             $appointmentRepo,
             $serviceRepo,
             $staffingRepo,
             $auditService,
-            $pdo
+            $pdo,
+            $statusRepo
         );
 
         // 2030-09-01 es domingo
@@ -241,13 +277,16 @@ final class CreateAppointmentUseCaseTest extends TestCase
         $staffingRepo = $this->createMock(StaffingRepositoryInterface::class);
         $auditService = new AuditService($this->createMock(AuditLogRepositoryInterface::class));
         $pdo = $this->createMock(PDO::class);
+        $statusRepo = $this->createMock(\App\Domain\Booking\Repositories\AppointmentStatusRepositoryInterface::class);
+        $this->setupStatusRepo($statusRepo);
 
         $useCase = new CreateAppointmentUseCase(
             $appointmentRepo,
             $serviceRepo,
             $staffingRepo,
             $auditService,
-            $pdo
+            $pdo,
+            $statusRepo
         );
 
         // 2026-12-25 es Navidad (festivo nacional)
@@ -266,6 +305,8 @@ final class CreateAppointmentUseCaseTest extends TestCase
         $staffingRepo = $this->createMock(StaffingRepositoryInterface::class);
         $auditService = new AuditService($this->createMock(AuditLogRepositoryInterface::class));
         $pdo = $this->createMock(PDO::class);
+        $statusRepo = $this->createMock(\App\Domain\Booking\Repositories\AppointmentStatusRepositoryInterface::class);
+        $this->setupStatusRepo($statusRepo);
         $this->mockClientAndProfessional($pdo, $staffingRepo);
 
         $serviceRepo->method('findById')->willReturn([
@@ -280,7 +321,8 @@ final class CreateAppointmentUseCaseTest extends TestCase
             $serviceRepo,
             $staffingRepo,
             $auditService,
-            $pdo
+            $pdo,
+            $statusRepo
         );
 
         // 2030-09-03 (martes hábil) a las 05:00 AM
@@ -299,6 +341,8 @@ final class CreateAppointmentUseCaseTest extends TestCase
         $staffingRepo = $this->createMock(StaffingRepositoryInterface::class);
         $auditService = new AuditService($this->createMock(AuditLogRepositoryInterface::class));
         $pdo = $this->createMock(PDO::class);
+        $statusRepo = $this->createMock(\App\Domain\Booking\Repositories\AppointmentStatusRepositoryInterface::class);
+        $this->setupStatusRepo($statusRepo);
         $this->mockClientAndProfessional($pdo, $staffingRepo);
 
         $serviceRepo->method('findById')->willReturn([
@@ -313,7 +357,8 @@ final class CreateAppointmentUseCaseTest extends TestCase
             $serviceRepo,
             $staffingRepo,
             $auditService,
-            $pdo
+            $pdo,
+            $statusRepo
         );
 
         // 2030-09-03 (martes hábil) a las 13:00 (almuerzo)
