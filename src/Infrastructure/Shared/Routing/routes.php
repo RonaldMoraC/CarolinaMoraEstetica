@@ -22,6 +22,9 @@ use App\Infrastructure\Booking\Http\RescheduleAppointmentController;
 use App\Infrastructure\Booking\Http\CreateAppointmentController;
 use App\Infrastructure\Booking\Http\OperationsController;
 use App\Infrastructure\Booking\Http\RatingController;
+use App\Infrastructure\Booking\Http\AddServiceDuringAppointmentController;
+use App\Infrastructure\Booking\Http\AddProductDuringAppointmentController;
+use App\Infrastructure\Booking\Http\CompleteServiceExtraController;
 use App\Infrastructure\Dashboard\Http\AdminMetricsController;
 use App\Infrastructure\Catalog\Http\BrowseCatalogController;
 use App\Infrastructure\Catalog\Http\AdminServicesController;
@@ -39,10 +42,14 @@ use App\Infrastructure\Staffing\Http\ScheduleExceptionController;
 use App\Infrastructure\Inventory\Http\InventarioController;
 use App\Infrastructure\Inventory\Http\AdminInventoryCatalogsController;
 use App\Infrastructure\Billing\Http\GetClientPaymentsController;
+use App\Infrastructure\Billing\Http\GenerateInvoiceController;
+use App\Infrastructure\Billing\Http\GetInvoiceByAppointmentController;
 use App\Infrastructure\Loyalty\Http\GetLoyaltyStatusController;
 use App\Infrastructure\Loyalty\Http\AdminLoyaltyController;
 use App\Infrastructure\Media\Http\AdminMediaController;
 use App\Infrastructure\Catalog\Http\PublicProductsController;
+use App\Infrastructure\Clinical\Http\CaptureClinicalHistoryController;
+use App\Infrastructure\Clinical\Http\GetClinicalHistoryController;
 use App\Infrastructure\Shared\Errors\GlobalExceptionHandler;
 
 /** @var Router $router */
@@ -173,6 +180,25 @@ $router->group('/api/v1/booking', function(Router $r) {
     $r->patch('/appointments/{id}/complete', [OperationsController::class, 'complete']);
     $r->patch('/appointments/{id}/cancel', [OperationsController::class, 'cancel']);
     $r->patch('/appointments/{id}/noshow', [OperationsController::class, 'noShow']);
+    // Rutas para agregar servicios y productos durante la cita (IN_PROGRESS)
+    $r->post('/appointments/{id}/services', [AddServiceDuringAppointmentController::class, 'add']);
+    $r->post('/appointments/{id}/products', [AddProductDuringAppointmentController::class, 'add']);
+    // Rutas para gestionar estado de servicios extra (PENDING → IN_PROGRESS → COMPLETED/CANCELLED)
+    $r->patch('/appointments/{appointmentId}/services/{serviceExtraId}/state', [CompleteServiceExtraController::class, 'changeState']);
+}, [AuthMiddleware::class]);
+
+// Rutas Protegidas para Historial Clínico
+$router->group('/api/v1/clinical', function(Router $r) {
+    $r->post('/history', [CaptureClinicalHistoryController::class, 'create']);
+    $r->put('/history/{id}', [CaptureClinicalHistoryController::class, 'update']);
+    $r->get('/history/{id}', [GetClinicalHistoryController::class, 'getById']);
+    $r->get('/history/appointment/{id}', [GetClinicalHistoryController::class, 'getByAppointmentId']);
+}, [AuthMiddleware::class]);
+
+// Rutas Protegidas para Facturación
+$router->group('/api/v1/billing', function(Router $r) {
+    $r->post('/invoices/from-appointment', [GenerateInvoiceController::class, 'generate']);
+    $r->get('/invoices/by-appointment/{appointmentId}', [GetInvoiceByAppointmentController::class, 'getByAppointmentId']);
 }, [AuthMiddleware::class]);
 
 // Rutas Protegidas para Administración (/admin/*)

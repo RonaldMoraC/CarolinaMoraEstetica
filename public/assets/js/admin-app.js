@@ -321,25 +321,33 @@ class AlertManager {
 class ModalManager {
     constructor() {
         this.modalEl = null;
+        this.onCloseCallback = null;
     }
 
     /**
      * Abre un modal con contenido dinámico
+     * Compatible con la interfaz esperada por admin-recepcion.php
      * @param {object} options
      * @param {string} options.title
-     * @param {string} options.body - HTML del cuerpo
-     * @param {Array<object>} options.buttons - [{ label, class, onClick }]
+     * @param {string} options.content - HTML del cuerpo (alias de body)
+     * @param {string} options.body - HTML del cuerpo (legacy)
+     * @param {string} options.size - 'sm', 'md', 'lg' (tamaño del modal)
+     * @param {boolean} options.fullscreenMobile - Si true, modal fullscreen en móvil
+     * @param {Function} options.onClose - Callback al cerrar
      * @param {boolean} options.closeOnOverlay
      */
-    open({ title, body, buttons = [], closeOnOverlay = true }) {
+    open({ title, content, body, size = 'md', fullscreenMobile = false, onClose, closeOnOverlay = true }) {
+        const htmlContent = content || body || '';
+
         // Crear o reutilizar el modal
         if (!this.modalEl) {
             this.modalEl = document.createElement('div');
-            this.modalEl.className = 'modal-overlay';
+            this.modalEl.className = 'modal';
             this.modalEl.innerHTML = `
-                <div class="modal">
+                <div class="modal__backdrop"></div>
+                <div class="modal__content" role="dialog" aria-modal="true" aria-labelledby="modal-title">
                     <div class="modal__header">
-                        <h3 class="modal__title"></h3>
+                        <h3 class="modal__title" id="modal-title"></h3>
                         <button class="modal__close" aria-label="Cerrar">&times;</button>
                     </div>
                     <div class="modal__body"></div>
@@ -350,9 +358,9 @@ class ModalManager {
             // Evento cerrar
             this.modalEl.querySelector('.modal__close').addEventListener('click', () => this.close());
 
-            // Click en overlay
-            this.modalEl.addEventListener('click', (e) => {
-                if (e.target === this.modalEl && closeOnOverlay) {
+            // Click en backdrop
+            this.modalEl.querySelector('.modal__backdrop').addEventListener('click', (e) => {
+                if (closeOnOverlay) {
                     this.close();
                 }
             });
@@ -367,33 +375,43 @@ class ModalManager {
             document.body.appendChild(this.modalEl);
         }
 
+        // Configurar clases de tamaño
+        const modalContent = this.modalEl.querySelector('.modal__content');
+        modalContent.classList.remove('modal--sm', 'modal--md', 'modal--lg', 'modal--fullscreen-mobile');
+        modalContent.classList.add(`modal--${size}`);
+        if (fullscreenMobile) {
+            modalContent.classList.add('modal--fullscreen-mobile');
+        }
+
         // Llenar contenido
         this.modalEl.querySelector('.modal__title').textContent = title;
-        this.modalEl.querySelector('.modal__body').innerHTML = body;
+        this.modalEl.querySelector('.modal__body').innerHTML = htmlContent;
 
-        // Botones del footer
-        const footer = this.modalEl.querySelector('.modal__footer');
-        footer.innerHTML = '';
-        buttons.forEach(btn => {
-            const button = document.createElement('button');
-            button.className = `btn ${btn.class || 'btn--primary'}`;
-            button.textContent = btn.label;
-            button.addEventListener('click', () => {
-                if (btn.onClick) btn.onClick();
-                if (btn.close !== false) this.close();
-            });
-            footer.appendChild(button);
-        });
+        // Guardar callback de cierre
+        this.onCloseCallback = onClose;
 
         // Mostrar
         this.modalEl.classList.add('modal-overlay--visible');
         document.body.style.overflow = 'hidden';
+
+        // Enfocar el primer elemento enfocable para accesibilidad
+        setTimeout(() => {
+            const focusable = this.modalEl.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+            if (focusable) focusable.focus();
+        }, 100);
+
+        return this.modalEl.id || 'admin-modal';
     }
 
     close() {
         if (this.modalEl) {
             this.modalEl.classList.remove('modal-overlay--visible');
+            this.modalEl.classList.remove('modal-overlay--visible');
             document.body.style.overflow = '';
+            if (this.onCloseCallback) {
+                this.onCloseCallback();
+                this.onCloseCallback = null;
+            }
         }
     }
 

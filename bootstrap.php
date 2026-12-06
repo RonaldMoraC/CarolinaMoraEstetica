@@ -707,6 +707,81 @@ $lazyContainer = new class($logFilePath, $isProduction) {
                     $this->get(\App\Application\Loyalty\ManageTiers\CreateLoyaltyTierUseCase::class)
                 ),
 
+            // ── F-12: Historial Clínico (Clinical History) ──────────────────
+            \App\Application\Clinical\CaptureClinicalHistoryUseCase::class =>
+                new \App\Application\Clinical\CaptureClinicalHistoryUseCase(
+                    $this->get(\App\Domain\Clinical\Repositories\ClinicalHistoryRepositoryInterface::class),
+                    $this->get(\App\Application\Shared\Audit\AuditService::class)
+                ),
+
+            \App\Application\Clinical\GetClinicalHistoryUseCase::class =>
+                new \App\Application\Clinical\GetClinicalHistoryUseCase(
+                    $this->get(\App\Domain\Clinical\Repositories\ClinicalHistoryRepositoryInterface::class)
+                ),
+
+            \App\Application\Clinical\CompleteServiceExtraUseCase::class =>
+                new \App\Application\Clinical\CompleteServiceExtraUseCase(
+                    $this->get(\App\Domain\Booking\Repositories\AppointmentServiceExtraRepositoryInterface::class),
+                    $this->get(\App\Domain\Booking\Repositories\AppointmentRepositoryInterface::class),
+                    $this->get(\App\Application\Shared\Audit\AuditService::class)
+                ),
+
+            // ── F-13: Facturación (Billing) - Generar y Consultar Facturas ──
+            \App\Application\Billing\GenerateInvoiceFromAppointmentUseCase::class =>
+                new \App\Application\Billing\GenerateInvoiceFromAppointmentUseCase(
+                    $this->get(\App\Domain\Booking\Repositories\AppointmentRepositoryInterface::class),
+                    $this->get(\App\Domain\Billing\Repositories\InvoiceRepositoryInterface::class),
+                    $this->get(\App\Domain\Billing\Repositories\InvoiceItemRepositoryInterface::class),
+                    $this->get(\App\Domain\Booking\Repositories\AppointmentProductRepositoryInterface::class),
+                    $this->get(\App\Domain\Booking\Repositories\AppointmentServiceExtraRepositoryInterface::class),
+                    $this->get(\App\Application\Shared\Audit\AuditService::class)
+                ),
+
+            \App\Application\Billing\GetInvoiceByAppointmentUseCase::class =>
+                new \App\Application\Billing\GetInvoiceByAppointmentUseCase(
+                    $this->get(\App\Domain\Billing\Repositories\InvoiceRepositoryInterface::class),
+                    $this->get(\App\Domain\Billing\Repositories\InvoiceItemRepositoryInterface::class)
+                ),
+
+            // Controladores HTTP - Historial Clínico
+            \App\Infrastructure\Clinical\Http\CaptureClinicalHistoryController::class =>
+                new \App\Infrastructure\Clinical\Http\CaptureClinicalHistoryController(
+                    $this->get(\App\Application\Clinical\CaptureClinicalHistoryUseCase::class),
+                    $this->get(\App\Application\Clinical\GetClinicalHistoryUseCase::class)
+                ),
+
+            \App\Infrastructure\Clinical\Http\GetClinicalHistoryController::class =>
+                new \App\Infrastructure\Clinical\Http\GetClinicalHistoryController(
+                    $this->get(\App\Application\Clinical\GetClinicalHistoryUseCase::class)
+                ),
+
+            // Controladores HTTP - Servicios/Productos durante cita
+            \App\Infrastructure\Booking\Http\AddServiceDuringAppointmentController::class =>
+                new \App\Infrastructure\Booking\Http\AddServiceDuringAppointmentController(
+                    $this->get(\App\Application\Clinical\AddServiceProductDuringAppointmentUseCase::class)
+                ),
+
+            \App\Infrastructure\Booking\Http\AddProductDuringAppointmentController::class =>
+                new \App\Infrastructure\Booking\Http\AddProductDuringAppointmentController(
+                    $this->get(\App\Application\Clinical\AddServiceProductDuringAppointmentUseCase::class)
+                ),
+
+            \App\Infrastructure\Booking\Http\CompleteServiceExtraController::class =>
+                new \App\Infrastructure\Booking\Http\CompleteServiceExtraController(
+                    $this->get(\App\Application\Clinical\CompleteServiceExtraUseCase::class)
+                ),
+
+            // Controladores HTTP - Facturación
+            \App\Infrastructure\Billing\Http\GenerateInvoiceController::class =>
+                new \App\Infrastructure\Billing\Http\GenerateInvoiceController(
+                    $this->get(\App\Application\Billing\GenerateInvoiceFromAppointmentUseCase::class)
+                ),
+
+            \App\Infrastructure\Billing\Http\GetInvoiceByAppointmentController::class =>
+                new \App\Infrastructure\Billing\Http\GetInvoiceByAppointmentController(
+                    $this->get(\App\Application\Billing\GetInvoiceByAppointmentUseCase::class)
+                ),
+
             \App\Infrastructure\Inventory\Http\InventarioController::class =>
                 new \App\Infrastructure\Inventory\Http\InventarioController(
                     $this->getPdo(),
@@ -834,6 +909,18 @@ $lazyContainer = new class($logFilePath, $isProduction) {
 
             \App\Domain\Booking\Repositories\NotificationQueueRepositoryInterface::class =>
                 $this->get(\App\Infrastructure\Integration\WhatsApp\Persistence\PdoWaNotificationQueueRepository::class),
+
+            \App\Domain\Clinical\Repositories\ClinicalHistoryRepositoryInterface::class =>
+                $this->get(\App\Infrastructure\Clinical\Persistence\PdoClinicalHistoryRepository::class),
+
+            \App\Domain\Booking\Repositories\AppointmentProductRepositoryInterface::class =>
+                $this->get(\App\Infrastructure\Booking\Persistence\PdoAppointmentProductRepository::class),
+
+            \App\Domain\Booking\Repositories\AppointmentServiceExtraRepositoryInterface::class =>
+                $this->get(\App\Infrastructure\Booking\Persistence\PdoAppointmentServiceExtraRepository::class),
+
+            \App\Domain\Billing\Repositories\InvoiceItemRepositoryInterface::class =>
+                $this->get(\App\Infrastructure\Billing\Persistence\PdoInvoiceItemRepository::class),
 
             \App\Infrastructure\Integration\WhatsApp\Workers\NotificationQueueWorker::class =>
                 new \App\Infrastructure\Integration\WhatsApp\Workers\NotificationQueueWorker(

@@ -50,9 +50,11 @@ CREATE TABLE IF NOT EXISTS `appointment` (
   CONSTRAINT `fk_appointment_status` FOREIGN KEY (`status_id`) REFERENCES `appointment_status` (`status_id`),
   CONSTRAINT `chk_appointment_time` CHECK (`estimated_end_timestamp` > `scheduled_timestamp`),
   CONSTRAINT `chk_appointment_prices` CHECK (`final_price` <= `total_price` and `final_price` >= 0.00)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Eje central transaccional del negocio. Coordina ventanas temporales entre clientes, sucursales y el staff.';
+) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Eje central transaccional del negocio. Coordina ventanas temporales entre clientes, sucursales y el staff.';
 
 -- Volcando datos para la tabla estetica_carolinamora.appointment: ~0 rows (aproximadamente)
+INSERT IGNORE INTO `appointment` (`appointment_id`, `client_profile_id`, `professional_profile_id`, `service_id`, `branch_id`, `promotion_id`, `scheduled_timestamp`, `estimated_end_timestamp`, `status_id`, `total_price`, `final_price`, `notes`, `created_at`, `updated_at`) VALUES
+	(1, 13, 1, 9, 1, NULL, '2026-12-07 14:00:00', '2026-12-07 17:05:00', 2, 0.00, 0.00, NULL, '2026-12-05 21:59:32', '2026-12-05 21:59:32');
 
 -- Volcando estructura para tabla estetica_carolinamora.appointment_history
 CREATE TABLE IF NOT EXISTS `appointment_history` (
@@ -92,9 +94,42 @@ CREATE TABLE IF NOT EXISTS `appointment_service` (
   KEY `fk_appt_serv_service` (`service_id`),
   CONSTRAINT `fk_appt_serv_appointment` FOREIGN KEY (`appointment_id`) REFERENCES `appointment` (`appointment_id`) ON DELETE CASCADE,
   CONSTRAINT `fk_appt_serv_service` FOREIGN KEY (`service_id`) REFERENCES `service` (`service_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Tabla de unión N:M entre citas y servicios. Permite múltiples servicios en una misma cita con precios y duraciones históricas.';
+) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Tabla de unión N:M entre citas y servicios. Permite múltiples servicios en una misma cita con precios y duraciones históricas.';
 
--- Volcando datos para la tabla estetica_carolinamora.appointment_service: ~0 rows (aproximadamente)
+-- Volcando datos para la tabla estetica_carolinamora.appointment_service: ~2 rows (aproximadamente)
+INSERT IGNORE INTO `appointment_service` (`appointment_service_id`, `appointment_id`, `service_id`, `service_order`, `base_price_at_booking`, `duration_minutes_at_booking`, `cleanup_margin_at_booking`, `created_at`) VALUES
+	(1, 1, 9, 1, 0.00, 120, 20, '2026-12-05 21:59:32'),
+	(2, 1, 4, 2, 0.00, 45, 15, '2026-12-05 21:59:32');
+
+-- Volcando estructura para tabla estetica_carolinamora.appointment_service_extra
+CREATE TABLE IF NOT EXISTS `appointment_service_extra` (
+  `appointment_service_extra_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `appointment_id` bigint(20) unsigned NOT NULL,
+  `service_id` int(10) unsigned NOT NULL,
+  `professional_profile_id` bigint(20) unsigned NOT NULL COMMENT 'Especialista que ejecuta el servicio',
+  `status` enum('PENDING','IN_PROGRESS','COMPLETED','CANCELLED') NOT NULL DEFAULT 'PENDING',
+  `unit_price` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `discount_amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `tax_rate` decimal(5,2) NOT NULL DEFAULT 19.00 COMMENT 'IVA % (Colombia 19%)',
+  `tax_amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `line_total` decimal(12,2) NOT NULL DEFAULT 0.00 COMMENT '(unit_price * 1) - discount + tax',
+  `notes` varchar(500) DEFAULT NULL COMMENT 'Notas del especialista',
+  `started_at` datetime DEFAULT NULL COMMENT 'Cuando el especialista inicia el servicio',
+  `completed_at` datetime DEFAULT NULL COMMENT 'Cuando el especialista termina el servicio',
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`appointment_service_extra_id`),
+  KEY `fk_ase_appointment` (`appointment_id`),
+  KEY `fk_ase_service` (`service_id`),
+  KEY `fk_ase_professional` (`professional_profile_id`),
+  KEY `idx_ase_status` (`appointment_id`,`status`),
+  KEY `idx_ase_timeline` (`appointment_id`,`created_at`),
+  CONSTRAINT `fk_appointment_service_extra_appointment` FOREIGN KEY (`appointment_id`) REFERENCES `appointment` (`appointment_id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_appointment_service_extra_professional` FOREIGN KEY (`professional_profile_id`) REFERENCES `professional_profile` (`professional_profile_id`) ON UPDATE CASCADE,
+  CONSTRAINT `fk_appointment_service_extra_service` FOREIGN KEY (`service_id`) REFERENCES `service` (`service_id`) ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Servicios adicionales ejecutados durante la cita (solo estado IN_PROGRESS)';
+
+-- Volcando datos para la tabla estetica_carolinamora.appointment_service_extra: ~0 rows (aproximadamente)
 
 -- Volcando estructura para tabla estetica_carolinamora.appointment_status
 CREATE TABLE IF NOT EXISTS `appointment_status` (
@@ -210,6 +245,33 @@ INSERT IGNORE INTO `client_profile` (`client_profile_id`, `birth_date`, `medical
 	(12, '1990-01-01', NULL, NULL, '2026-12-02 13:38:11', '2026-12-02 13:38:11'),
 	(13, '1990-01-01', NULL, NULL, '2026-12-02 21:07:50', '2026-12-02 21:07:50');
 
+-- Volcando estructura para tabla estetica_carolinamora.clinical_history
+CREATE TABLE IF NOT EXISTS `clinical_history` (
+  `clinical_history_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `appointment_id` bigint(20) unsigned NOT NULL,
+  `client_profile_id` bigint(20) unsigned NOT NULL,
+  `professional_profile_id` bigint(20) unsigned NOT NULL,
+  `anamnesis` text DEFAULT NULL,
+  `diagnostico` text DEFAULT NULL,
+  `tratamiento_plan` text DEFAULT NULL,
+  `observaciones_evolucion` text DEFAULT NULL,
+  `fotos_antes_despues` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL CHECK (json_valid(`fotos_antes_despues`)),
+  `firmado_por_cliente` tinyint(1) NOT NULL DEFAULT 0,
+  `firmado_por_especialista` tinyint(1) NOT NULL DEFAULT 0,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`clinical_history_id`),
+  UNIQUE KEY `uq_clinical_history_appointment` (`appointment_id`),
+  KEY `fk_ch_client` (`client_profile_id`),
+  KEY `fk_ch_professional` (`professional_profile_id`),
+  KEY `idx_ch_timeline` (`client_profile_id`,`created_at` DESC),
+  CONSTRAINT `fk_clinical_history_appointment` FOREIGN KEY (`appointment_id`) REFERENCES `appointment` (`appointment_id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_clinical_history_client` FOREIGN KEY (`client_profile_id`) REFERENCES `client_profile` (`client_profile_id`) ON UPDATE CASCADE,
+  CONSTRAINT `fk_clinical_history_professional` FOREIGN KEY (`professional_profile_id`) REFERENCES `professional_profile` (`professional_profile_id`) ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Historia clínica / Anamnesis por cita (1:1 con appointment)';
+
+-- Volcando datos para la tabla estetica_carolinamora.clinical_history: ~0 rows (aproximadamente)
+
 -- Volcando estructura para tabla estetica_carolinamora.holiday
 CREATE TABLE IF NOT EXISTS `holiday` (
   `holiday_id` int(10) unsigned NOT NULL AUTO_INCREMENT COMMENT 'Llave primaria autocorrelativa global de los días de cierre oficial de la agenda.',
@@ -266,6 +328,36 @@ CREATE TABLE IF NOT EXISTS `invoice` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Encabezado y consolidación contable de transacciones por servicios estéticos.';
 
 -- Volcando datos para la tabla estetica_carolinamora.invoice: ~0 rows (aproximadamente)
+
+-- Volcando estructura para tabla estetica_carolinamora.invoice_item
+CREATE TABLE IF NOT EXISTS `invoice_item` (
+  `invoice_item_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `invoice_id` bigint(20) unsigned NOT NULL,
+  `item_type` enum('SERVICE','PRODUCT') NOT NULL,
+  `reference_id` bigint(20) unsigned NOT NULL COMMENT 'service_id o product_id según item_type',
+  `reference_code` varchar(50) NOT NULL COMMENT 'Código del servicio/producto para auditoría',
+  `description` varchar(255) NOT NULL COMMENT 'Nombre del servicio/producto',
+  `quantity` decimal(10,2) NOT NULL DEFAULT 1.00,
+  `unit_price` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `discount_amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `tax_rate` decimal(5,2) NOT NULL DEFAULT 19.00 COMMENT 'IVA % (Colombia 19%)',
+  `tax_amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `line_total` decimal(12,2) NOT NULL DEFAULT 0.00 COMMENT '(unit_price * quantity) - discount + tax',
+  `appointment_id` bigint(20) unsigned DEFAULT NULL COMMENT 'Referencia a la cita origen',
+  `professional_profile_id` bigint(20) unsigned DEFAULT NULL COMMENT 'Especialista que ejecutó/vendió',
+  `sort_order` int(10) unsigned NOT NULL DEFAULT 0 COMMENT 'Orden de impresión en factura',
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`invoice_item_id`),
+  KEY `fk_ii_invoice` (`invoice_id`),
+  KEY `fk_ii_appointment` (`appointment_id`),
+  KEY `fk_ii_professional` (`professional_profile_id`),
+  KEY `idx_ii_type_ref` (`item_type`,`reference_id`),
+  CONSTRAINT `fk_invoice_item_appointment` FOREIGN KEY (`appointment_id`) REFERENCES `appointment` (`appointment_id`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `fk_invoice_item_invoice` FOREIGN KEY (`invoice_id`) REFERENCES `invoice` (`invoice_id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_invoice_item_professional` FOREIGN KEY (`professional_profile_id`) REFERENCES `professional_profile` (`professional_profile_id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Líneas de factura: servicios y productos facturados';
+
+-- Volcando datos para la tabla estetica_carolinamora.invoice_item: ~0 rows (aproximadamente)
 
 -- Volcando estructura para tabla estetica_carolinamora.invoice_payment
 CREATE TABLE IF NOT EXISTS `invoice_payment` (
@@ -325,9 +417,11 @@ CREATE TABLE IF NOT EXISTS `media_asset` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`media_id`),
   KEY `idx_media_type_source` (`media_type`,`source_type`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Catálogo maestro de fotos y videos para servicios y productos.';
+) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Catálogo maestro de fotos y videos para servicios y productos.';
 
--- Volcando datos para la tabla estetica_carolinamora.media_asset: ~0 rows (aproximadamente)
+-- Volcando datos para la tabla estetica_carolinamora.media_asset: ~1 rows (aproximadamente)
+INSERT IGNORE INTO `media_asset` (`media_id`, `media_type`, `source_type`, `url_or_path`, `thumbnail_path`, `mime_type`, `file_size_bytes`, `duration_seconds`, `caption`, `created_at`, `updated_at`) VALUES
+	(1, 'IMAGE', 'LOCAL_UPLOAD', 'storage/media/images/8543369b-128b-4657-b96d-83cd45803f6e.webp', NULL, 'image/webp', 130630, NULL, NULL, '2026-12-06 13:51:50', '2026-12-06 13:51:50');
 
 -- Volcando estructura para tabla estetica_carolinamora.payment_method
 CREATE TABLE IF NOT EXISTS `payment_method` (
@@ -902,7 +996,7 @@ INSERT IGNORE INTO `service` (`service_id`, `category_id`, `name`, `description`
 	(2, 1, 'Plasma', 'Aplicación de plasma rico en plaquetas para regeneración celular.', 60, 0.00, 15, 1, '2026-06-07 09:47:45', '2026-06-07 09:47:45'),
 	(3, 1, 'Dermapen', 'Tratamiento de microneedling para inducción de colágeno.', 45, 0.00, 15, 1, '2026-06-07 09:47:45', '2026-06-07 09:47:45'),
 	(4, 1, 'Baby Botox', 'Aplicación preventiva de toxina botulínica en dosis sutiles.', 45, 0.00, 15, 1, '2026-06-07 09:47:45', '2026-06-07 09:47:45'),
-	(5, 1, 'Aumento de Labios', 'Perfilado y volumen de labios con ácido hialurónico.', 60, 0.00, 15, 1, '2026-06-07 09:47:45', '2026-06-07 09:47:45'),
+	(5, 1, 'Aumento de Labios', 'Perfilado y volumen de labios con ácido hialurónico.', 60, 1.00, 15, 1, '2026-06-07 09:47:45', '2026-12-06 13:52:33'),
 	(6, 1, 'Hidratación de Labios', 'Tratamiento profundo de hidratación labial.', 30, 0.00, 15, 1, '2026-06-07 09:47:45', '2026-06-07 09:47:45'),
 	(7, 2, 'Delineado de ojos', 'Micropigmentación de ojos para un efecto de maquillaje permanente.', 120, 0.00, 20, 1, '2026-06-07 09:47:45', '2026-06-07 09:47:45'),
 	(8, 2, 'Cejas Sombreadas', 'Técnica de micropigmentación efecto sombreado (Shadow).', 120, 0.00, 20, 1, '2026-06-07 09:47:45', '2026-06-07 09:47:45'),
@@ -961,9 +1055,11 @@ CREATE TABLE IF NOT EXISTS `service_media` (
   KEY `fk_sm_media` (`media_id`),
   CONSTRAINT `fk_sm_media` FOREIGN KEY (`media_id`) REFERENCES `media_asset` (`media_id`) ON DELETE CASCADE,
   CONSTRAINT `fk_sm_service` FOREIGN KEY (`service_id`) REFERENCES `service` (`service_id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Tabla puente entre servicios y sus fotos/videos de carrusel.';
+) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Tabla puente entre servicios y sus fotos/videos de carrusel.';
 
--- Volcando datos para la tabla estetica_carolinamora.service_media: ~0 rows (aproximadamente)
+-- Volcando datos para la tabla estetica_carolinamora.service_media: ~1 rows (aproximadamente)
+INSERT IGNORE INTO `service_media` (`service_media_id`, `service_id`, `media_id`, `display_order`, `is_cover`, `created_at`) VALUES
+	(1, 5, 1, 0, 1, '2026-12-06 13:51:50');
 
 -- Volcando estructura para tabla estetica_carolinamora.service_rating
 CREATE TABLE IF NOT EXISTS `service_rating` (
@@ -1023,9 +1119,9 @@ CREATE TABLE IF NOT EXISTS `system_audit_log` (
   KEY `fk_audit_log_user` (`user_id`),
   KEY `idx_audit_forensic_timeline` (`target_table`,`record_id`,`executed_at`),
   CONSTRAINT `fk_audit_log_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`user_id`) ON DELETE SET NULL
-) ENGINE=InnoDB AUTO_INCREMENT=11 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Bitácora inmutable de Auditoría y Captura de Cambios (CDC) para cumplimiento normativo y seguridad informática.';
+) ENGINE=InnoDB AUTO_INCREMENT=14 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Bitácora inmutable de Auditoría y Captura de Cambios (CDC) para cumplimiento normativo y seguridad informática.';
 
--- Volcando datos para la tabla estetica_carolinamora.system_audit_log: ~10 rows (aproximadamente)
+-- Volcando datos para la tabla estetica_carolinamora.system_audit_log: ~11 rows (aproximadamente)
 INSERT IGNORE INTO `system_audit_log` (`audit_id`, `user_id`, `action_type`, `target_table`, `record_id`, `pre_mutation_state`, `post_mutation_state`, `client_metadata`, `executed_at`) VALUES
 	(1, 1, '', 'product_supplier', 1, '{"id":1,"name":"distribuidor dermanat","tax_id":null,"contact_name":"vendedor","phone":"323456789","email":"proveedor2@prueba.com","address":null,"notes":null,"created_at":"2026-08-11 05:58:43","products_count":0}', '{"id":1,"name":"distribuidor dermanat","tax_id":null,"contact_name":"vendedor","phone":"323456789","email":"proveedor@prueba.com","address":null,"notes":null,"created_at":"2026-08-11 05:58:43","products_count":0}', '{"ip":"::1","user_agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"}', '2026-11-29 16:59:04'),
 	(2, 1, '', 'appointment', 1, '{}', '{"appointment_id":1,"client_profile_id":6,"professional_profile_id":1,"service_id":5,"scheduled_timestamp":"2026-12-03 09:00:00","final_price":0,"status":"CONFIRMED"}', '{"ip":"::1","user_agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"}', '2026-12-02 13:24:38'),
@@ -1036,14 +1132,17 @@ INSERT IGNORE INTO `system_audit_log` (`audit_id`, `user_id`, `action_type`, `ta
 	(7, 1, '', 'work_schedule', 1, '{}', '{"professional_profile_id":1,"branch_id":1,"active_days":6,"inactive_days":[0]}', '{"ip":"::1","user_agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36 Edg/150.0.0.0"}', '2026-12-02 21:28:26'),
 	(8, 1, '', 'appointment', 6, '{}', '{"appointment_id":6,"client_profile_id":13,"professional_profile_id":1,"service_ids":[10,4],"services":["Cejas Mixtas","Baby Botox"],"scheduled_timestamp":"2026-12-05 09:00:00","estimated_end_timestamp":"2026-12-05 12:05:00","total_duration_minutes":185,"total_base_price":0,"final_price":0,"status":"CONFIRMED"}', '{"ip":"::1","user_agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36 Edg/150.0.0.0"}', '2026-12-04 23:01:44'),
 	(9, 1, '', 'appointment', 7, '{}', '{"appointment_id":7,"client_profile_id":11,"professional_profile_id":1,"service_ids":[4,5],"services":["Baby Botox","Aumento de Labios"],"scheduled_timestamp":"2026-12-05 14:00:00","estimated_end_timestamp":"2026-12-05 16:00:00","total_duration_minutes":120,"total_base_price":0,"final_price":0,"status":"CONFIRMED"}', '{"ip":"::1","user_agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36 Edg/150.0.0.0"}', '2026-12-04 23:24:08'),
-	(10, 1, '', 'appointment', 6, '{"appointment_id":6,"status":"CONFIRMED"}', '{"appointment_id":6,"status":"IN_PROGRESS"}', '{"ip":"::1","user_agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36 Edg/150.0.0.0"}', '2026-12-05 16:41:46');
+	(10, 1, '', 'appointment', 6, '{"appointment_id":6,"status":"CONFIRMED"}', '{"appointment_id":6,"status":"IN_PROGRESS"}', '{"ip":"::1","user_agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36 Edg/150.0.0.0"}', '2026-12-05 16:41:46'),
+	(11, 1, '', 'appointment', 1, '{}', '{"appointment_id":1,"client_profile_id":13,"professional_profile_id":1,"service_ids":[9,4],"services":["Cejas Efecto Polvo","Baby Botox"],"scheduled_timestamp":"2026-12-07 09:00:00","estimated_end_timestamp":"2026-12-07 12:05:00","total_duration_minutes":185,"total_base_price":0,"final_price":0,"status":"CONFIRMED"}', '{"ip":"::1","user_agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"}', '2026-12-05 21:59:32'),
+	(12, 1, '', 'service_media', 1, '{}', '{"owner_type":"SERVICE","owner_id":5,"media_type":"IMAGE","path":"storage/media/images/8543369b-128b-4657-b96d-83cd45803f6e.webp"}', '{"ip":"::1","user_agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36 Edg/150.0.0.0"}', '2026-12-06 13:51:50'),
+	(13, NULL, '', 'service', 5, '{"service_id":5,"category_id":1,"category_name":"Estética Facial y Avanzada","name":"Aumento de Labios","description":"Perfilado y volumen de labios con ácido hialurónico.","duration_minutes":60,"base_price":"0.00","cleanup_margin_minutes":15,"is_active":1,"created_at":"2026-06-07 04:47:45","updated_at":"2026-06-07 04:47:45","media":[{"media_id":1,"media_type":"IMAGE","source_type":"LOCAL_UPLOAD","url_or_path":"storage/media/images/8543369b-128b-4657-b96d-83cd45803f6e.webp","thumbnail_path":null,"mime_type":"image/webp","file_size_bytes":130630,"duration_seconds":null,"caption":null,"display_order":0,"is_cover":true}],"recommended_products":[]}', '{"service_id":5,"category_id":1,"category_name":"Estética Facial y Avanzada","name":"Aumento de Labios","description":"Perfilado y volumen de labios con ácido hialurónico.","duration_minutes":60,"base_price":"1.00","cleanup_margin_minutes":15,"is_active":1,"created_at":"2026-06-07 04:47:45","updated_at":"2026-12-06 08:52:33","media":[{"media_id":1,"media_type":"IMAGE","source_type":"LOCAL_UPLOAD","url_or_path":"storage/media/images/8543369b-128b-4657-b96d-83cd45803f6e.webp","thumbnail_path":null,"mime_type":"image/webp","file_size_bytes":130630,"duration_seconds":null,"caption":null,"display_order":0,"is_cover":true}],"recommended_products":[]}', '{"ip":"::1","user_agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36 Edg/150.0.0.0"}', '2026-12-06 13:52:33');
 
 -- Volcando estructura para tabla estetica_carolinamora.user
 CREATE TABLE IF NOT EXISTS `user` (
   `user_id` bigint(20) unsigned NOT NULL AUTO_INCREMENT COMMENT 'Llave primaria autocorrelativa global de la identidad de usuario.',
-  `email` varchar(191) DEFAULT NULL COMMENT 'Dirección de correo electrónico único. Login Credential opcional en la PWA.',
+  `email` varchar(191) NOT NULL COMMENT 'Dirección de correo electrónico único. Login Credential principal en la PWA.',
   `password_hash` varchar(255) NOT NULL COMMENT 'Hash seguro de la contraseña (BCrypt/Argon2id).',
-  `auth_phone` varchar(20) NOT NULL COMMENT 'Número telefónico E.164. Identificador único obligatorio para el Webhook del Bot de WhatsApp.',
+  `auth_phone` varchar(20) NOT NULL COMMENT 'Número telefónico E.164. Identificador único para el Webhook del Bot de WhatsApp.',
   `first_name` varchar(100) NOT NULL COMMENT 'Nombres del usuario.',
   `last_name` varchar(100) NOT NULL COMMENT 'Apellidos del usuario.',
   `account_status` enum('ACTIVE','SUSPENDED','PENDING_VERIFICATION') NOT NULL DEFAULT 'PENDING_VERIFICATION' COMMENT 'Máquina de estados de la cuenta.',
@@ -1053,7 +1152,7 @@ CREATE TABLE IF NOT EXISTS `user` (
   UNIQUE KEY `uq_user_email` (`email`),
   UNIQUE KEY `uq_user_auth_phone` (`auth_phone`),
   KEY `idx_user_search` (`last_name`,`first_name`),
-  CONSTRAINT `chk_user_email_format` CHECK (`email` IS NULL OR `email` like '%@%.%')
+  CONSTRAINT `chk_user_email_format` CHECK (`email` like '%@%.%')
 ) ENGINE=InnoDB AUTO_INCREMENT=14 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Identidades de autenticación centrales desvinculadas de la lógica comercial (RBAC Base).';
 
 -- Volcando datos para la tabla estetica_carolinamora.user: ~10 rows (aproximadamente)
@@ -1156,7 +1255,7 @@ CREATE TABLE IF NOT EXISTS `wa_notification_queue` (
   KEY `idx_wa_queue_worker` (`processing_status`,`scheduled_send_time`),
   CONSTRAINT `fk_wa_queue_template` FOREIGN KEY (`template_id`) REFERENCES `wa_template` (`template_id`),
   CONSTRAINT `chk_wa_retry_limit` CHECK (`retry_count` <= 5)
-) ENGINE=InnoDB AUTO_INCREMENT=8 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Cola transaccional persistente para el despacho asíncrono masivo de recordatorios automatizados.';
+) ENGINE=InnoDB AUTO_INCREMENT=9 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Cola transaccional persistente para el despacho asíncrono masivo de recordatorios automatizados.';
 
 -- Volcando datos para la tabla estetica_carolinamora.wa_notification_queue: ~7 rows (aproximadamente)
 INSERT IGNORE INTO `wa_notification_queue` (`queue_id`, `template_id`, `recipient_phone`, `dynamic_parameters`, `scheduled_send_time`, `processing_status`, `retry_count`, `created_at`) VALUES
@@ -1166,7 +1265,8 @@ INSERT IGNORE INTO `wa_notification_queue` (`queue_id`, `template_id`, `recipien
 	(4, 1, '3110000004', '{"client_name":"Cliente Tumaco","service_name":"Cejas Sombreadas","date":"2026-12-04","time":"09:00","professional_name":"Carolina Mora","appointment_id":4,"branch_name":"Carolina Mora Estetica y SPA"}', '2026-12-02 13:34:25', 'QUEUED', 0, '2026-12-02 13:34:25'),
 	(5, 1, '3110000005', '{"client_name":"paola","service_name":"Cejas Mixtas","date":"2026-12-04","time":"14:00","professional_name":"Carolina Mora","appointment_id":5,"branch_name":"Carolina Mora Estetica y SPA"}', '2026-12-02 13:37:30', 'QUEUED', 0, '2026-12-02 13:37:30'),
 	(6, 1, '3110000007', '{"client_name":"Laura Alejandra","service_name":"Cejas Mixtas, Baby Botox","date":"2026-12-05","time":"09:00","professional_name":"Carolina Mora","appointment_id":6,"branch_name":"Carolina Mora Estetica y SPA"}', '2026-12-04 23:01:44', 'QUEUED', 0, '2026-12-04 23:01:44'),
-	(7, 1, '3110000005', '{"client_name":"paola","service_name":"Baby Botox, Aumento de Labios","date":"2026-12-05","time":"14:00","professional_name":"Carolina Mora","appointment_id":7,"branch_name":"Carolina Mora Estetica y SPA"}', '2026-12-04 23:24:08', 'QUEUED', 0, '2026-12-04 23:24:08');
+	(7, 1, '3110000005', '{"client_name":"paola","service_name":"Baby Botox, Aumento de Labios","date":"2026-12-05","time":"14:00","professional_name":"Carolina Mora","appointment_id":7,"branch_name":"Carolina Mora Estetica y SPA"}', '2026-12-04 23:24:08', 'QUEUED', 0, '2026-12-04 23:24:08'),
+	(8, 1, '3110000007', '{"client_name":"Laura Alejandra","service_name":"Cejas Efecto Polvo, Baby Botox","date":"2026-12-07","time":"09:00","professional_name":"Carolina Mora","appointment_id":1,"branch_name":"Carolina Mora Estetica y SPA"}', '2026-12-05 21:59:32', 'QUEUED', 0, '2026-12-05 21:59:32');
 
 -- Volcando estructura para tabla estetica_carolinamora.wa_template
 CREATE TABLE IF NOT EXISTS `wa_template` (

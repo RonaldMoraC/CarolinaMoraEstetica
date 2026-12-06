@@ -73,6 +73,8 @@ $extraCSS = <<<CSS
     white-space: nowrap;
     box-shadow: 0 1px 2px rgba(0,0,0,0.05);
     transition: transform 0.1s ease;
+    min-height: 44px;
+    touch-action: manipulation;
 }
 .appointment-block:hover {
     transform: scale(1.02);
@@ -82,6 +84,7 @@ $extraCSS = <<<CSS
 .appointment-block--brows { background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%); border-left: 3px solid #f59e0b; color: #78350f; }
 .appointment-block--laser { background: linear-gradient(135deg, #e0e7ff 0%, #c7d2fe 100%); border-left: 3px solid #6366f1; color: #312e81; }
 
+/* Mobile-first responsive calendar */
 @media (max-width: 992px) {
     .calendar-layout {
         flex-direction: column;
@@ -89,6 +92,208 @@ $extraCSS = <<<CSS
     .panel-detalles {
         position: static;
     }
+}
+
+/* Pull to refresh indicator */
+.pull-to-refresh {
+    height: 60px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    transition: opacity 0.3s;
+}
+.pull-to-refresh.hidden {
+    opacity: 0;
+    pointer-events: none;
+}
+.pull-to-refresh.pulling {
+    opacity: 1;
+}
+.pull-to-refresh.refreshing {
+    opacity: 1;
+}
+
+/* Online/offline indicator */
+.connectivity-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: var(--radius-full);
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+}
+.connectivity-indicator--online {
+    background: var(--color-success-light);
+    color: var(--color-success);
+}
+.connectivity-indicator--offline {
+    background: var(--color-danger-light);
+    color: var(--color-danger);
+}
+
+/* Live indicator */
+.live-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: var(--radius-full);
+    font-size: 0.7rem;
+    font-weight: 600;
+    background: var(--color-danger-light);
+    color: var(--color-danger);
+    animation: pulse 2s infinite;
+}
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.6; }
+}
+
+/* Touch-friendly buttons */
+.btn-calendario {
+    min-height: 44px;
+    touch-action: manipulation;
+    padding: 10px 16px;
+}
+
+/* Mobile card view for calendar */
+@media (max-width: 768px) {
+    .calendar-timeline {
+        display: none;
+    }
+    .calendar-cards {
+        display: block;
+    }
+    .calendar-day-card {
+        background: var(--bg-card, #fff);
+        border: 1px solid var(--border-color, #e2e8f0);
+        border-radius: var(--radius-lg);
+        margin-bottom: 12px;
+        box-shadow: var(--shadow-sm);
+        overflow: hidden;
+    }
+    .calendar-day-card__header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 12px 16px;
+        background: var(--bg-hover, #f8fafc);
+        border-bottom: 1px solid var(--border-color, #e2e8f0);
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .calendar-day-card__date {
+        font-size: 1rem;
+        font-weight: 700;
+        color: var(--text-color);
+    }
+    .calendar-day-card__appointments {
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+    .calendar-appointment-card {
+        background: var(--bg-card, #fff);
+        border: 1px solid var(--border-color, #e2e8f0);
+        border-radius: var(--radius-md);
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+    .calendar-appointment-card__time {
+        font-weight: 700;
+        font-size: 1rem;
+    }
+    .calendar-appointment-card__details {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 8px;
+        font-size: 0.85rem;
+    }
+    .calendar-appointment-card__field {
+        display: flex;
+        flex-direction: column;
+    }
+    .calendar-appointment-card__label {
+        font-size: 0.65rem;
+        text-transform: uppercase;
+        color: var(--text-muted);
+        letter-spacing: 0.5px;
+    }
+    .calendar-appointment-card__value {
+        font-weight: 500;
+    }
+    .calendar-appointment-card__actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 8px;
+    }
+    .calendar-appointment-card__actions .btn-calendario {
+        flex: 1;
+        min-width: 100px;
+        text-align: center;
+    }
+}
+
+/* Metrics cards */
+.metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 16px;
+    margin-bottom: 24px;
+}
+.metric-card {
+    border-left: 4px solid;
+    padding: 16px;
+}
+.metric-card__label {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    letter-spacing: 0.5px;
+    margin-bottom: 4px;
+    display: block;
+}
+.metric-card__value {
+    font-size: 2rem;
+    font-weight: 700;
+    color: var(--text-color);
+}
+
+/* Swipe navigation hint */
+.swipe-hint {
+    display: none;
+    text-align: center;
+    padding: 8px;
+    background: var(--bg-hover, #f8fafc);
+    border: 1px solid var(--border-color, #e2e8f0);
+    border-radius: var(--radius-md);
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    margin-bottom: 16px;
+}
+@media (max-width: 768px) {
+    .swipe-hint {
+        display: block;
+    }
+}
+
+/* Calendar slot touch interactions */
+.calendar-slot {
+    transition: background-color 0.15s ease;
+}
+.calendar-slot.touch-active {
+    background-color: var(--bg-hover, #f8fafc);
+}
+.calendar-slot:active {
+    background-color: var(--bg-hover, #f8fafc);
 }
 CSS;
 

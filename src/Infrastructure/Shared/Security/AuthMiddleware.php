@@ -12,6 +12,13 @@ use App\Infrastructure\Shared\Errors\GlobalExceptionHandler;
  */
 final class AuthMiddleware
 {
+    /**
+     * Constantes de Roles (Fase 6.1)
+     */
+    public const CLINICAL_ROLES = ['SUPER_ADMIN', 'BRANCH_ADMIN', 'SPECIALIST'];
+    public const IN_PROGRESS_MODIFY_ROLES = ['SUPER_ADMIN', 'BRANCH_ADMIN', 'SPECIALIST'];
+    public const BILLING_ROLES = ['SUPER_ADMIN', 'BRANCH_ADMIN', 'RECEPTIONIST'];
+
     private JwtTokenManager $jwtTokenManager;
 
     public function __construct(JwtTokenManager $jwtTokenManager)
