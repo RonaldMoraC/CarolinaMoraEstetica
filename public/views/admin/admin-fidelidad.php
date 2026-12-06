@@ -225,12 +225,7 @@ ob_start();
             <div style="font-size:1.75rem; font-weight:700; color:#3b82f6;">1 pt</div>
             <small>por cada $1,000 COP en citas</small>
         </div>
-        <div class="card" style="padding:16px; margin:0;">
-            <span style="font-size:0.8rem; color:var(--color-text-muted,#6b7280);">ORIGEN DE CONFIGURACIÓN</span>
-            <div style="font-size:1.25rem; font-weight:700; color:#10b981; margin-top:4px;">MySQL Dinámico</div>
-            <small>Tabla loyalty_tier</small>
-        </div>
-    </div>
+            </div>
 
     <!-- Barra de acciones -->
     <div class="loyalty-actions-bar">
