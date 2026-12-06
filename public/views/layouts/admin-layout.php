@@ -135,7 +135,7 @@ $extraJS = $extraJS ?? '';
         <nav class="admin-sidebar__nav">
             <ul class="admin-sidebar__menu">
                 <?php foreach ($modules as $key => $mod): ?>
-                    <?php if ($key === 'analiticas' && !in_array($userRole, ['SUPER_ADMIN', 'MANAGER'], true)) continue; ?>
+                    <?php if (in_array($key, ['analiticas', 'fidelidad'], true) && !in_array($userRole, ['SUPER_ADMIN', 'MANAGER'], true)) continue; ?>
                     <li>
                         <a href="<?= $mod['url'] ?>"
                            class="admin-sidebar__link <?= ($activeModule === $key) ? 'admin-sidebar__link--active' : '' ?>">
