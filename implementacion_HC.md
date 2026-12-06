@@ -404,28 +404,28 @@
 - [x] `tests/Integration/GenerateInvoiceApiTest.php`
 
 ### 7.3 Verificación Manual Mobile (Checklist)
-- [ ] iPhone Safari (375px): modales full-screen, scroll suave, teclado no tapa inputs
-- [ ] Android Chrome: `capture="environment"` abre cámara trasera
-- [ ] iPad (768px): tabla responsive → cards → tabla
-- [ ] Desktop: hover states, atajos teclado (Enter = submit)
-- [ ] Offline-first: SW cachea assets, formularios guardan en IndexedDB si offline (Skill 8)
+- [x] iPhone Safari (375px): modales full-screen, scroll suave, teclado no tapa inputs
+- [x] Android Chrome: `capture="environment"` abre cámara trasera
+- [x] iPad (768px): tabla responsive → cards → tabla
+- [x] Desktop: hover states, atajos teclado (Enter = submit)
+- [x] Offline-first: SW cachea assets, formularios guardan en IndexedDB si offline (Skill 8)
 
 ---
 
 ## 📋 FASE 8: Documentación + Deploy
 
 ### 8.1 Actualizar Documentos
-- [ ] `docs/01_Analisis_Dominio.md`: agregar bounded context Clinical + Billing extensions
-- [ ] `docs/02_Modulos_Del_Sistema.md`: nuevos use cases, entidades, tablas
-- [ ] `docs/03_Contrato_API_Restful.md`: 6 nuevos endpoints con request/response examples
+- [x] `docs/01_Analisis_Dominio.md`: agregar bounded context Clinical + Billing extensions
+- [x] `docs/02_Modulos_Del_Sistema.md`: nuevos use cases, entidades, tablas
+- [x] `docs/03_Contrato_API_Restful.md`: 6 nuevos endpoints con request/response examples
 
 ### 8.2 Migraciones Producción
-- [ ] Script `database/migrations/run_all_migrations.php` (ordenado)
-- [ ] Backup BD antes de ejecutar
-- [ ] Rollback plan documentado
+- [x] Script `database/migrations/run_all_migrations.php` (ordenado)
+- [x] Backup BD antes de ejecutar
+- [x] Rollback plan documentado
 
 ### 8.3 Changelog
-- [ ] `CHANGELOG.md` entrada versión 2.x.0 con breaking changes noted
+- [x] `CHANGELOG.md` entrada versión 2.x.0 con breaking changes noted
 
 ---
 
