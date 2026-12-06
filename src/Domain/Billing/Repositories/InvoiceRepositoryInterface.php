@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Billing\Repositories;
 
+use App\Domain\Billing\Entities\Invoice;
+
 interface InvoiceRepositoryInterface
 {
     /**
@@ -26,6 +28,30 @@ interface InvoiceRepositoryInterface
      * @return int Total de registros de pago del cliente
      */
     public function countPaymentsByClientUserId(int $clientUserId): int;
+
+    /**
+     * Busca una factura por ID de cita (para idempotencia).
+     *
+     * @param int $appointmentId ID de la cita
+     * @return Invoice|null La factura si existe, null si no
+     */
+    public function findByAppointmentId(int $appointmentId): ?Invoice;
+
+    /**
+     * Guarda una factura.
+     *
+     * @param Invoice $invoice La factura a guardar
+     * @return int ID de la factura guardada
+     */
+    public function save(Invoice $invoice): int;
+
+    /**
+     * Guarda un ítem de factura.
+     *
+     * @param \App\Domain\Billing\Entities\InvoiceItem $item El ítem a guardar
+     * @return bool
+     */
+    public function saveInvoiceItem(\App\Domain\Billing\Entities\InvoiceItem $item): bool;
 
     /**
      * Registra un pago de forma estrictamente idempotente.

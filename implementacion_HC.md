@@ -464,15 +464,7 @@
 
 ## 🚀 PRÓXIMO PASO INMEDIATO
 
-> **Iniciar FASE 3: Capa de Aplicación (Use Cases + DTOs)** — Crear 6 Use Cases con DTOs.
-
-Archivos a crear:
-- `src/Application/Clinical/CaptureClinicalHistoryUseCase.php` + DTO + Result
-- `src/Application/Clinical/GetClinicalHistoryUseCase.php` + DTO
-- `src/Application/Booking/Operation/AddServiceProductDuringAppointmentUseCase.php` + DTO + Result
-- `src/Application/Booking/Operation/CompleteServiceExtraUseCase.php` + DTO
-- `src/Application/Billing/GenerateInvoiceFromAppointmentUseCase.php` + DTO + Result
-- `src/Application/Billing/GetInvoiceByAppointmentUseCase.php` + DTO
+> **Iniciar FASE 7: Tests + Verificación** — Implementar PHPUnit unit tests y tests de integración.
 
 ---
 

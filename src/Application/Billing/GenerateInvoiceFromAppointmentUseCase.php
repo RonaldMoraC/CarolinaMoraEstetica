@@ -15,6 +15,8 @@ use App\Domain\Catalog\Repositories\PromotionRepositoryInterface;
 use App\Domain\Inventory\Repositories\InventoryCatalogRepositoryInterface;
 use App\Domain\Shared\Exceptions\DomainException;
 use App\Domain\Shared\ValueObjects\Money;
+use DateTimeImmutable;
+use DateTimeZone;
 
 /**
  * Use Case: GenerateInvoiceFromAppointment
@@ -76,7 +78,7 @@ class GenerateInvoiceFromAppointmentUseCase
         // Validar que la cita está en estado COMPLETED (isFinalState)
         if (!$this->isFinalState($appointment)) {
             throw new DomainException(
-                'No se puede generar una factura para una cita que no está en estado COMPLETED. Estado actual: ' . $appointment->getStatus(),
+                'No se puede generar una factura para una cita que no está en estado COMPLETED. Estado actual: ' . $appointment->getStatusCode(),
                 'GenerateInvoiceFromAppointmentUseCase'
             );
         }
@@ -106,32 +108,32 @@ class GenerateInvoiceFromAppointmentUseCase
         $total = Money::fromDecimal($subtotal + (float) $taxAmount->toDecimal());
 
         // 5. Crear la factura
+        // Generar número de factura único (formato: FAC-YYYYMMDD-XXXX)
+        $date = new DateTimeImmutable('now', new DateTimeZone('America/Bogota'));
+        $invoiceNumber = 'FAC-' . $date->format('Ymd') . '-' . str_pad((string)random_int(1, 9999), 4, '0', STR_PAD_LEFT);
+
+        // Cash session ID - en un caso real se obtendría de la sesión de caja activa
+        $cashSessionId = 1; // TODO: obtener de contexto de sesión de caja
+
+        // Discount amount - por defecto 0 para facturas generadas desde cita
+        $discountAmount = Money::fromDecimal(0.0);
+
         $invoice = new Invoice(
-            invoiceId: 0, // Se asignará por el repositorio
-            // NOTE: Invoice constructor signature should match the entity's actual constructor
-            // Using placeholder values - will be adjusted to match actual Invoice entity
-            totalAmount: $total,
-            subtotal: Money::fromDecimal($subtotal),
-            taxAmount: $taxAmount,
-            taxRate: $taxRate,
-            paymentMethod: $dto->paymentMethod,
-            status: 'PENDING',
-            notes: $dto->notes,
             appointmentId: $dto->appointmentId,
+            cashSessionId: $cashSessionId,
+            invoiceNumber: $invoiceNumber,
+            subtotalAmount: Money::fromDecimal($subtotal),
+            discountAmount: $discountAmount,
+            taxRate: $taxRate,
+            taxAmount: $taxAmount,
+            grandTotal: $total,
+            billingStatus: 'PENDING',
             actorId: $dto->actorId,
             actorRoles: $dto->actorRoles,
-            createdAt: new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota')),
-            updatedAt: new \DateTimeImmutable('now', new \DateTimeZone('America/Bogota'))
+            notes: $dto->notes,
+            issuedAt: $date,
+            updatedAt: $date
         );
-
-        // Simplificación: para este use case, creamos la factura con los totales calculados
-        // Los ítems se asociarán después. En una implementación completa, el Invoice entity
-        #todo integrar InvoiceItems en el constructor o setters del Invoice entity
-        $invoice->setTotalAmount($total);
-        $invoice->setSubtotal(Money::fromDecimal($subtotal));
-        $invoice->setTaxAmount($taxAmount);
-        $invoice->setTaxRate($taxRate);
-        $invoice->setStatus('PENDING');
 
         // 6. Guardar la factura y los ítems
         $invoiceId = $this->invoiceRepository->save($invoice);
@@ -160,7 +162,7 @@ class GenerateInvoiceFromAppointmentUseCase
     {
         // Los estados finales son: COMPLETED, CANCELLED, NOSHOW
         $finalStates = ['COMPLETED', 'CANCELLED', 'NOSHOW'];
-        return in_array($appointment->getStatus(), $finalStates, true);
+        return in_array($appointment->getStatusCode(), $finalStates, true);
     }
 
     /**

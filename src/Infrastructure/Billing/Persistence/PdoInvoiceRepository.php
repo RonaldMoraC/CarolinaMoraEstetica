@@ -24,6 +24,24 @@ final class PdoInvoiceRepository implements InvoiceRepositoryInterface
         private readonly PDO $pdo
     ) {}
 
+    public function findByAppointmentId(int $appointmentId): ?\App\Domain\Billing\Entities\Invoice
+    {
+        // TODO: Implementar usando el entity mapper y query a tabla 'invoice'
+        return null;
+    }
+
+    public function save(\App\Domain\Billing\Entities\Invoice $invoice): int
+    {
+        // TODO: Implementar usando el entity mapper
+        return 0;
+    }
+
+    public function saveInvoiceItem(\App\Domain\Billing\Entities\InvoiceItem $item): bool
+    {
+        // TODO: Implementar usando el entity mapper
+        return true;
+    }
+
     /**
      * Recupera el historial de pagos de un cliente con todos los datos necesarios
      * para la vista "Mis Pagos" de la PWA.

@@ -79,15 +79,13 @@ class AddServiceProductDuringAppointmentUseCase
                 appointmentId: $dto->appointmentId,
                 serviceId: $dto->referenceId,
                 professionalProfileId: $professionalProfileId ?? 0,
-                status: 'PENDING',
-                unitPrice: $dto->agreedPrice ?? $this->moneyFromPrice($service->getBasePrice() ?? 0.0),
+                unitPrice: $dto->agreedPrice ?? $this->moneyFromPrice($service['base_price'] ?? 0.0),
                 discountAmount: \App\Domain\Shared\ValueObjects\Money::fromDecimal(0.0),
                 taxRate: 0.0,
                 taxAmount: \App\Domain\Shared\ValueObjects\Money::fromDecimal(0.0),
-                lineTotal: $dto->agreedPrice ?? $this->moneyFromPrice($service->getBasePrice() ?? 0.0),
+                lineTotal: $dto->agreedPrice ?? $this->moneyFromPrice($service['base_price'] ?? 0.0),
                 notes: $dto->notes,
-                startedAt: null,
-                completedAt: null
+                status: 'PENDING'
             );
 
             $id = $this->serviceExtraRepository->save($appointmentServiceExtra);
