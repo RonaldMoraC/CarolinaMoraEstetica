@@ -711,7 +711,7 @@ $lazyContainer = new class($logFilePath, $isProduction) {
             \App\Application\Clinical\CaptureClinicalHistoryUseCase::class =>
                 new \App\Application\Clinical\CaptureClinicalHistoryUseCase(
                     $this->get(\App\Domain\Clinical\Repositories\ClinicalHistoryRepositoryInterface::class),
-                    $this->get(\App\Application\Shared\Audit\AuditService::class)
+                    $this->get(\App\Domain\Booking\Repositories\AppointmentRepositoryInterface::class)
                 ),
 
             \App\Application\Clinical\GetClinicalHistoryUseCase::class =>

@@ -8,18 +8,22 @@ use App\Application\Clinical\CaptureClinicalHistoryUseCase;
 use App\Application\Clinical\CaptureClinicalHistoryDTO;
 use App\Domain\Clinical\Entities\ClinicalHistory;
 use App\Domain\Clinical\Repositories\ClinicalHistoryRepositoryInterface;
+use App\Domain\Booking\Repositories\AppointmentRepositoryInterface;
+use App\Domain\Booking\Entities\Appointment;
 use App\Domain\Shared\Exceptions\DomainException;
 use PHPUnit\Framework\MockObject\MockObject;
 
 class CaptureClinicalHistoryUseCaseTest extends TestCase
 {
     private MockObject|ClinicalHistoryRepositoryInterface $repository;
+    private MockObject|AppointmentRepositoryInterface $appointmentRepo;
     private CaptureClinicalHistoryUseCase $useCase;
 
     protected function setUp(): void
     {
         $this->repository = $this->createMock(ClinicalHistoryRepositoryInterface::class);
-        $this->useCase = new CaptureClinicalHistoryUseCase($this->repository);
+        $this->appointmentRepo = $this->createMock(AppointmentRepositoryInterface::class);
+        $this->useCase = new CaptureClinicalHistoryUseCase($this->repository, $this->appointmentRepo);
     }
 
     public function testCaptureNewHistorySuccessfully(): void

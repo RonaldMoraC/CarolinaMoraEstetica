@@ -384,24 +384,24 @@
 ## 🧪 FASE 7: Tests + Verificación
 
 ### 7.1 Tests Unitarios (PHPUnit)
-- [ ] `tests/Application/Clinical/CaptureClinicalHistoryUseCaseTest.php`
+- [x] `tests/Application/Clinical/CaptureClinicalHistoryUseCaseTest.php`
   - Happy path create + update
   - RBAC: specialist own vs other, admin, receptionist (denied)
   - Estado no IN_PROGRESS → DomainException
   - Fotos merge correctamente
-- [ ] `tests/Application/Booking/AddServiceProductDuringAppointmentUseCaseTest.php`
+- [x] `tests/Application/Booking/AddServiceProductDuringAppointmentUseCaseTest.php`
   - Servicio + Producto
   - Stock validation
   - Precio override
-- [ ] `tests/Application/Billing/GenerateInvoiceFromAppointmentUseCaseTest.php`
+- [x] `tests/Application/Billing/GenerateInvoiceFromAppointmentUseCaseTest.php`
   - Idempotencia: segunda llamada retorna same invoice
   - Items: originales + extras + productos
   - Concurrencia simulada
 
 ### 7.2 Tests de Integración (API)
-- [ ] `tests/Integration/ClinicalHistoryApiTest.php`
-- [ ] `tests/Integration/InProgressModificationsApiTest.php`
-- [ ] `tests/Integration/GenerateInvoiceApiTest.php`
+- [x] `tests/Integration/ClinicalHistoryApiTest.php`
+- [x] `tests/Integration/InProgressModificationsApiTest.php`
+- [x] `tests/Integration/GenerateInvoiceApiTest.php`
 
 ### 7.3 Verificación Manual Mobile (Checklist)
 - [ ] iPhone Safari (375px): modales full-screen, scroll suave, teclado no tapa inputs

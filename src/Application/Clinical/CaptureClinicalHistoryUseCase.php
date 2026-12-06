@@ -18,7 +18,8 @@ use App\Domain\Shared\Exceptions\DomainException;
 class CaptureClinicalHistoryUseCase
 {
     public function __construct(
-        private ClinicalHistoryRepositoryInterface $clinicalHistoryRepository
+        private ClinicalHistoryRepositoryInterface $clinicalHistoryRepository,
+        private \App\Domain\Booking\Repositories\AppointmentRepositoryInterface $appointmentRepository
     ) {}
 
     /**
@@ -39,6 +40,15 @@ class CaptureClinicalHistoryUseCase
     ): ClinicalHistoryResult {
         // Verificar si ya existe historia clínica para esta cita
         $existingHistory = $this->clinicalHistoryRepository->findByAppointmentId($dto->appointmentId);
+
+        // Obtener la cita para validar estado
+        $appointment = $this->appointmentRepository->findById($dto->appointmentId);
+        if ($appointment !== null && $appointment->getStatusCode() !== 'IN_PROGRESS') {
+            throw new \App\Domain\Shared\Exceptions\DomainException(
+                'La cita debe estar en estado IN_PROGRESS',
+                'CaptureClinicalHistoryUseCase'
+            );
+        }
 
         if ($existingHistory !== null) {
             // Verificar permisos de edición
