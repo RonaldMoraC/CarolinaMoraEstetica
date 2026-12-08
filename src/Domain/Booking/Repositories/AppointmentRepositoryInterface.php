@@ -67,4 +67,26 @@ interface AppointmentRepositoryInterface
         ?int $professionalId = null,
         ?string $status = null
     ): array;
+
+    /**
+     * Busca filas serializables de detalle para reportes en un rango de fechas.
+     *
+     * @return array<int, array{
+     *     appointment_id: int,
+     *     scheduled_at: string,
+     *     client_name: string,
+     *     professional_name: string,
+     *     professional_profile_id: int,
+     *     service_name: string,
+     *     status: string,
+     *     amount: float
+     * }>
+     */
+    public function findReportDetailsByDateRangeAndFilters(
+        DateTimeImmutable $startDate,
+        DateTimeImmutable $endDate,
+        ?int $branchId = null,
+        ?int $professionalId = null,
+        ?string $status = null
+    ): array;
 }

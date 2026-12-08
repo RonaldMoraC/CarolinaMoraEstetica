@@ -760,6 +760,70 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface
         return $appointments;
     }
 
+    public function findReportDetailsByDateRangeAndFilters(
+        DateTimeImmutable $startDate,
+        DateTimeImmutable $endDate,
+        ?int $branchId = null,
+        ?int $professionalId = null,
+        ?string $status = null
+    ): array {
+        $sql = "SELECT
+                    a.appointment_id,
+                    a.scheduled_timestamp AS scheduled_at,
+                    a.professional_profile_id,
+                    TRIM(CONCAT_WS(' ', u_cli.first_name, u_cli.last_name)) AS client_name,
+                    TRIM(CONCAT_WS(' ', u_prof.first_name, u_prof.last_name)) AS professional_name,
+                    COALESCE(
+                        (SELECT GROUP_CONCAT(s2.name ORDER BY aps.service_order SEPARATOR ' · ')
+                         FROM appointment_service aps
+                         INNER JOIN service s2 ON s2.service_id = aps.service_id
+                         WHERE aps.appointment_id = a.appointment_id),
+                        s.name,
+                        'Consulta'
+                    ) AS service_name,
+                    ast.status_code AS status,
+                    a.final_price AS amount
+                FROM appointment a
+                INNER JOIN appointment_status ast ON ast.status_id = a.status_id
+                LEFT JOIN service s ON s.service_id = a.service_id
+                INNER JOIN user u_cli ON u_cli.user_id = a.client_profile_id
+                INNER JOIN professional_profile pp ON pp.professional_profile_id = a.professional_profile_id
+                INNER JOIN user u_prof ON u_prof.user_id = pp.professional_profile_id
+                WHERE a.scheduled_timestamp BETWEEN :startDate AND :endDate";
+
+        $params = [
+            ':startDate' => $startDate->format('Y-m-d H:i:s'),
+            ':endDate' => $endDate->format('Y-m-d H:i:s'),
+        ];
+
+        if ($branchId !== null) {
+            $sql .= ' AND a.branch_id = :branchId';
+            $params[':branchId'] = $branchId;
+        }
+        if ($professionalId !== null) {
+            $sql .= ' AND a.professional_profile_id = :professionalId';
+            $params[':professionalId'] = $professionalId;
+        }
+        if ($status !== null) {
+            $sql .= ' AND ast.status_code = :status';
+            $params[':status'] = $status;
+        }
+
+        $sql .= ' ORDER BY a.scheduled_timestamp ASC, a.appointment_id ASC';
+        $stmt = $this->pdo->prepare($sql);
+        foreach ($params as $key => $value) {
+            $stmt->bindValue($key, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+        $stmt->execute();
+
+        return array_map(static function (array $row): array {
+            $row['appointment_id'] = (int) $row['appointment_id'];
+            $row['professional_profile_id'] = (int) $row['professional_profile_id'];
+            $row['amount'] = (float) $row['amount'];
+            return $row;
+        }, $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+
     private function hydrateToArray(array $row): array
     {
         $scheduledTimestamp = (string) $row['scheduled_timestamp'];

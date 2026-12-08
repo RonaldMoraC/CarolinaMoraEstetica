@@ -26,11 +26,20 @@ final class GetBusinessAnalyticsUseCase
 
         // Ingresos mes anterior para tendencia
         $prevRevenue = $this->repository->getPreviousMonthRevenue($prevMonth);
-        $ingresosTrend = $prevRevenue > 0
-            ? ($ingresosMes >= $prevRevenue ? 'â² +' : 'â¼ ') . round((abs($ingresosMes - $prevRevenue) / $prevRevenue) * 100) . '% vs mes anterior'
-            : 'â¬ Sin datos previos';
+        if ($prevRevenue <= 0) {
+            $ingresosTrend = $ingresosMes > 0
+                ? 'Sin ingresos el mes anterior'
+                : 'Sin ingresos en el periodo';
+        } elseif ($ingresosMes === $prevRevenue) {
+            $ingresosTrend = 'Sin variación vs mes anterior';
+        } else {
+            $direction = $ingresosMes > $prevRevenue ? 'Aumento ' : 'Descenso ';
+            $percentage = round((abs($ingresosMes - $prevRevenue) / $prevRevenue) * 100);
+            $ingresosTrend = $direction . $percentage . '% vs mes anterior';
+        }
 
-        $ticketPromedio = $citasMes > 0 ? $ingresosMes / $citasMes : 0.0;
+        $paidInvoices = (int)($rawMetrics['paid_invoices'] ?? 0);
+        $ticketPromedio = $paidInvoices > 0 ? $ingresosMes / $paidInvoices : 0.0;
 
         // Clientes recurrentes porcentaje
         $totalClientes = $this->repository->getActiveClientCount();
@@ -41,16 +50,17 @@ final class GetBusinessAnalyticsUseCase
             'ingresos_mensuales' => $ingresosMes,
             'ingresos_trend' => $ingresosTrend,
             'citas_mes' => $citasMes,
-            'citas_trend' => "ðx}¯ {$citasMes} citas registradas en el periodo",
+            'citas_trend' => "{$citasMes} citas registradas en el periodo",
             'clientes_recurrentes_pct' => $recurrentesPct,
-            'clientes_trend' => "⭐ {$recurrentes} clientes recurrentes",
+            'clientes_trend' => "{$recurrentes} clientes recurrentes",
             'ticket_promedio' => $ticketPromedio,
             'ticket_trend' => 'Promedio por cita atendida'
         ];
 
         // 2. Volumen por categoría
-        $categoriasRaw = $this->repository->getAppointmentsByCategory();
-        $maxCitasCat = max(array_column($categoriasRaw, 'count')) ?: 1;
+        $categoriasRaw = $this->repository->getAppointmentsByCategory($period);
+        $categoryCounts = array_column($categoriasRaw, 'count');
+        $maxCitasCat = $categoryCounts === [] ? 1 : max($categoryCounts);
         $categorias = array_map(function($cat) use ($maxCitasCat) {
             $citas = (int)$cat['count'];
             return [
@@ -62,27 +72,20 @@ final class GetBusinessAnalyticsUseCase
         }, $categoriasRaw);
 
         // 3. Desglose por método de pago
-        $pagosRaw = $this->repository->getPaymentsByMethod();
-        $totalPagos = array_sum(array_column($pagosRaw, 'total')) ?: 1;
+        $pagosRaw = $this->repository->getPaymentsByMethod($period);
+        $totalPagos = array_sum(array_column($pagosRaw, 'total'));
         $metodosPago = array_map(function($pago) use ($totalPagos) {
             $monto = (float)$pago['total'];
             return [
                 'nombre' => ucfirst((string)$pago['method']),
                 'monto' => $monto,
-                'porcentaje' => (int)round(($monto / $totalPagos) * 100),
+                'porcentaje' => $totalPagos > 0 ? (int)round(($monto / $totalPagos) * 100) : 0,
                 'color' => ''
             ];
         }, $pagosRaw);
 
-        // Si no hay métodos de pago registrados aún, proveer estructura vacía o limpia
-        if (empty($metodosPago)) {
-            $metodosPago = [
-                ['nombre' => 'Efectivo / Transferencia', 'monto' => 0.0, 'porcentaje' => 100, 'color' => '#2ecc71']
-            ];
-        }
-
         // 4. Top 5 servicios
-        $topServiciosRaw = $this->repository->getTopServices();
+        $topServiciosRaw = $this->repository->getTopServices($period);
         $topServicios = array_map(function($srv) {
             return [
                 'nombre' => $srv['name'],
@@ -92,13 +95,13 @@ final class GetBusinessAnalyticsUseCase
         }, $topServiciosRaw);
 
         // 5. Rendimiento profesionales
-        $profesionalesRaw = $this->repository->getProfessionalPerformance();
+        $profesionalesRaw = $this->repository->getProfessionalPerformance($period);
         $profesionales = array_map(function($prof) {
             return [
                 'nombre' => trim($prof['first_name'] . ' ' . $prof['last_name']),
                 'citas' => (int)$prof['completed_appointments'],
                 'ingreso' => (float)$prof['generated_revenue'],
-                'rating' => 5.0 // Valor por defecto o calculado si estuviera en repositorio
+                'rating' => (float)($prof['rating'] ?? 0)
             ];
         }, $profesionalesRaw);
 

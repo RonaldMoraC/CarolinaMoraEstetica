@@ -20,6 +20,11 @@ interface DashboardMetricsRepositoryInterface
     public function getAverageRating(): float;
     public function getTotalReviews(): int;
     public function getTodayAppointments(string $today): array;
+    public function getMetrics(string $period = 'month'): array;
+    public function getAppointmentsByCategory(string $period = 'month'): array;
+    public function getTopServices(string $period = 'month'): array;
+    public function getProfessionalPerformance(string $period = 'month'): array;
+    public function getPaymentsByMethod(string $period = 'month'): array;
 
     // Métodos para reportes personalizados con rangos de fechas
     public function getMetricsByRange(DateTimeImmutable $startDate, DateTimeImmutable $endDate, ?int $branchId = null, ?int $professionalId = null): array;

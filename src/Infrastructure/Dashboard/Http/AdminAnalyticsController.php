@@ -16,6 +16,16 @@ final class AdminAnalyticsController
 
     public function handle(array $params = []): void
     {
+        $roles = (array)($params['auth_user']['roles'] ?? []);
+        if (array_intersect($roles, ['SUPER_ADMIN', 'MANAGER']) === []) {
+            ResponseHelper::json(
+                statusCode: 403,
+                success: false,
+                message: 'No tienes permisos para consultar las analíticas del negocio.'
+            );
+            return;
+        }
+
         try {
             $period = $_GET['period'] ?? 'month';
             $data = $this->useCase->execute($period);

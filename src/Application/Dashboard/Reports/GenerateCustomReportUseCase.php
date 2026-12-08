@@ -91,13 +91,16 @@ final class GenerateCustomReportUseCase
             $dto->endDate,
             $dto->branchId
         );
+        $completedAppointments = (int)($metrics['completed_appointments'] ?? 0);
 
         return [
             'kpis' => [
                 'ingresos_totales' => (float)($metrics['revenue'] ?? 0),
-                'citas_atendidas' => (int)($metrics['total_appointments'] ?? 0),
+                'citas_atendidas' => $completedAppointments,
                 'clientes_unicos' => (int)($metrics['unique_clients'] ?? 0),
-                'ticket_promedio' => (int)($metrics['total_appointments'] > 0 ? ($metrics['revenue'] ?? 0) / ($metrics['total_appointments'] ?? 1) : 0),
+                'ticket_promedio' => $completedAppointments > 0
+                    ? (float)($metrics['revenue'] ?? 0) / $completedAppointments
+                    : 0.0,
             ],
             'periodo' => [
                 'desde' => $dto->startDate->format('Y-m-d'),
@@ -122,8 +125,11 @@ final class GenerateCustomReportUseCase
         );
 
         // Filtrar por profesional específico si se indicó
-        if ($dto->professionalId !== null && isset($performance[$dto->professionalId])) {
-            $performance = [$dto->professionalId => $performance[$dto->professionalId]];
+        if ($dto->professionalId !== null) {
+            $performance = array_values(array_filter(
+                $performance,
+                static fn(array $row): bool => (int)($row['professional_profile_id'] ?? 0) === $dto->professionalId
+            ));
         }
 
         return $performance;
@@ -158,7 +164,7 @@ final class GenerateCustomReportUseCase
     private function generateAppointmentsDetail(GenerateReportDTO $dto): mixed
     {
         // Detalle completo de citas en el rango
-        $appointments = $this->appointmentRepository->findByDateRangeAndFilters(
+        $appointments = $this->appointmentRepository->findReportDetailsByDateRangeAndFilters(
             $dto->startDate,
             $dto->endDate,
             branchId: $dto->branchId,
@@ -180,7 +186,7 @@ final class GenerateCustomReportUseCase
     {
         $counts = [];
         foreach ($appointments as $apt) {
-            $status = $apt->getStatusCode() ?? 'unknown';
+            $status = $apt['status'] ?? 'unknown';
             $counts[$status] = ($counts[$status] ?? 0) + 1;
         }
         return $counts;
@@ -190,7 +196,7 @@ final class GenerateCustomReportUseCase
     {
         $counts = [];
         foreach ($appointments as $apt) {
-            $profId = $apt->getProfessionalProfileId() ?? 0;
+            $profId = (int)($apt['professional_profile_id'] ?? 0);
             $counts[$profId] = ($counts[$profId] ?? 0) + 1;
         }
         return $counts;
@@ -287,8 +293,6 @@ final class GenerateCustomReportUseCase
 
     private function formatAsPdf(mixed $data, GenerateReportDTO $dto): ReportResult
     {
-        // Usar Dompdf o TCPDF para generar PDF con diseño corporativo
-        // Por ahora devolvemos estructura; la librería se integra en la Fase 3
         $htmlContent = $this->generatePdfHtml($data, $dto);
 
         $hasData = $this->checkHasData($data, $dto->reportType);
@@ -296,9 +300,9 @@ final class GenerateCustomReportUseCase
         return new ReportResult(
             reportType: $dto->reportType,
             format: 'pdf',
-            contentType: 'application/pdf',
-            contentDisposition: 'attachment; filename="reporte-' . $dto->reportType . '-' . $dto->startDate->format('Ymd') . '.pdf"',
-            fileName: "reporte-{$dto->reportType}-{$dto->startDate->format('Ymd')}.pdf",
+            contentType: 'text/html; charset=utf-8',
+            contentDisposition: 'inline; filename="reporte-' . $dto->reportType . '-' . $dto->startDate->format('Ymd') . '.html"',
+            fileName: "reporte-{$dto->reportType}-{$dto->startDate->format('Ymd')}.html",
             data: [
                 'html' => $htmlContent,
                 'message' => $hasData ? 'PDF generado exitosamente' : 'No hay información para mostrar en el periodo seleccionado'
@@ -622,12 +626,12 @@ final class GenerateCustomReportUseCase
 
         foreach ($appointments as $idx => $apt) {
             $citaNum = $idx + 1;
-            $fecha = $apt->getCreatedAt() ? $apt->getCreatedAt()->format('Y-m-d') : 'N/A';
-            $cliente = htmlspecialchars($apt->getClientProfile()['name'] ?? 'N/A' ?? 'N/A');
-            $profesional = htmlspecialchars($apt->getProfessionalProfile()['name'] ?? 'N/A');
-            $servicio = htmlspecialchars($apt->getService()['name'] ?? 'N/A');
-            $estado = htmlspecialchars($apt->getStatusCode() ?? 'N/A');
-            $monto = number_format($apt->getTotalAmount() ?? 0, 2);
+            $fecha = htmlspecialchars((string)($apt['scheduled_at'] ?? 'N/A'), ENT_QUOTES, 'UTF-8');
+            $cliente = htmlspecialchars((string)($apt['client_name'] ?? 'N/A'), ENT_QUOTES, 'UTF-8');
+            $profesional = htmlspecialchars((string)($apt['professional_name'] ?? 'N/A'), ENT_QUOTES, 'UTF-8');
+            $servicio = htmlspecialchars((string)($apt['service_name'] ?? 'Consulta'), ENT_QUOTES, 'UTF-8');
+            $estado = htmlspecialchars((string)($apt['status'] ?? 'N/A'), ENT_QUOTES, 'UTF-8');
+            $monto = number_format((float)($apt['amount'] ?? 0), 2);
 
             $html .= '<tr>
                 <td>' . $citaNum . '</td>
@@ -663,9 +667,9 @@ final class GenerateCustomReportUseCase
         return new ReportResult(
             reportType: $dto->reportType,
             format: 'excel',
-            contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            contentDisposition: 'attachment; filename="reporte-' . $dto->reportType . '-' . $dto->startDate->format('Ymd') . '.xlsx"',
-            fileName: "reporte-{$dto->reportType}-{$dto->startDate->format('Ymd')}.xlsx",
+            contentType: 'text/csv; charset=utf-8',
+            contentDisposition: 'attachment; filename="reporte-' . $dto->reportType . '-' . $dto->startDate->format('Ymd') . '.csv"',
+            fileName: "reporte-{$dto->reportType}-{$dto->startDate->format('Ymd')}.csv",
             data: [
                 'csv' => $csvContent,
                 'message' => $hasData ? 'Archivo CSV generado para importación a Excel' : 'No hay información para mostrar en el periodo seleccionado'
@@ -679,72 +683,96 @@ final class GenerateCustomReportUseCase
         $reportType = $dto->reportType;
         $startDate = $dto->startDate->format('Y-m-d');
         $endDate = $dto->endDate->format('Y-m-d');
+        $rows = [
+            ['Reporte', $reportType],
+            ['Periodo', $startDate, $endDate],
+            ['Generado', date('Y-m-d H:i')],
+            [],
+        ];
 
-        $csv = "Reporte: {$reportType}\n";
-        $csv .= "Periodo: {$startDate} - {$endDate}\n";
-        $csv .= "Generado: " . date('Y-m-d H:i') . "\n";
-        $csv .= "========================================\n\n";
-
-        // Agregar encabezados y datos según tipo
         switch ($reportType) {
             case 'income_summary':
-                $csv .= "KPI,Valor\n";
-                $csv .= "Ingresos Totales," . number_format($data['kpis']['ingresos_totales'] ?? 0, 2) . "\n";
-                $csv .= "Citas Atendidas," . ($data['kpis']['citas_atendidas'] ?? 0) . "\n";
-                $csv .= "Clientes Únicos," . ($data['kpis']['clientes_unicos'] ?? 0) . "\n";
-                $csv .= "Ticket Promedio," . number_format($data['kpis']['ticket_promedio'] ?? 0, 2) . "\n";
+                $rows[] = ['Indicador', 'Valor'];
+                $rows[] = ['Ingresos Totales', number_format($data['kpis']['ingresos_totales'] ?? 0, 2, '.', '')];
+                $rows[] = ['Citas Atendidas', $data['kpis']['citas_atendidas'] ?? 0];
+                $rows[] = ['Clientes Únicos', $data['kpis']['clientes_unicos'] ?? 0];
+                $rows[] = ['Ticket Promedio', number_format($data['kpis']['ticket_promedio'] ?? 0, 2, '.', '')];
                 break;
 
             case 'professional_performance':
-                $csv .= "Profesional,Citas,Ingresos,Ticket Promedio\n";
+                $rows[] = ['Profesional', 'Citas', 'Ingresos', 'Ticket Promedio'];
                 foreach ($data as $prof) {
-                    $nombre = str_replace(',', ';', $prof['nombre'] ?? 'Sin nombre');
                     $citas = (int)($prof['citas'] ?? 0);
-                    $ingresos = number_format($prof['ingreso'] ?? 0, 2);
-                    $ticket = $citas > 0 ? number_format(($prof['ingreso'] ?? 0) / $citas, 2) : '0.00';
-                    $csv .= "{$nombre},{$citas},{$ingresos},{$ticket}\n";
+                    $ingreso = (float)($prof['ingreso'] ?? 0);
+                    $ticket = $citas > 0 ? $ingreso / $citas : 0;
+                    $rows[] = [
+                        $prof['nombre'] ?? 'Sin nombre',
+                        $citas,
+                        number_format($ingreso, 2, '.', ''),
+                        number_format($ticket, 2, '.', ''),
+                    ];
                 }
                 break;
 
             case 'service_demand':
-                $csv .= "Servicio,Veces Solicitado,Ingresos\n";
+                $rows[] = ['Servicio', 'Veces Solicitado', 'Ingresos'];
                 foreach ($data as $service) {
-                    $nombre = str_replace(',', ';', $service['name'] ?? 'Sin nombre');
-                    $veces = (int)($service['total_uses'] ?? 0);
-                    $ingresos = number_format($service['revenue'] ?? 0, 2);
-                    $csv .= "{$nombre},{$veces},{$ingresos}\n";
+                    $rows[] = [
+                        $service['name'] ?? 'Sin nombre',
+                        (int)($service['total_uses'] ?? 0),
+                        number_format((float)($service['revenue'] ?? 0), 2, '.', ''),
+                    ];
                 }
                 break;
 
             case 'client_retention':
-                $csv .= "Metrica,Valor\n";
-                $csv .= "Clientes Totales," . ($data['total_clients'] ?? 0) . "\n";
-                $csv .= "Clientes Recurrentes," . ($data['recurring_clients'] ?? 0) . "\n";
-                $csv .= "Porcentaje Retención," . number_format(($data['retention_rate'] ?? 0) * 100, 1) . "\n";
+                $rows[] = ['Indicador', 'Valor'];
+                $rows[] = ['Clientes Totales', $data['total_clients'] ?? 0];
+                $rows[] = ['Clientes Recurrentes', $data['recurring_clients'] ?? 0];
+                $rows[] = ['Porcentaje Retención', number_format(($data['retention_rate'] ?? 0) * 100, 1, '.', '')];
                 break;
 
             case 'appointments_detail':
-                $csv .= "Cita#,Fecha,Cliente,Profesional,Servicio,Estado,Monto\n";
+                $rows[] = ['Cita #', 'Fecha', 'Cliente', 'Profesional', 'Servicio', 'Estado', 'Monto'];
                 foreach ($data['citas'] as $idx => $apt) {
-                    $citaNum = $idx + 1;
-                    $fecha = $apt->getCreatedAt() ? $apt->getCreatedAt()->format('Y-m-d') : 'N/A';
-                    $cliente = str_replace(',', ';', $apt->getClientProfile()['name'] ?? 'N/A');
-                    $profesional = str_replace(',', ';', $apt->getProfessionalProfile()['name'] ?? 'N/A');
-                    $servicio = str_replace(',', ';', $apt->getService()['name'] ?? 'N/A');
-                    $estado = $apt->getStatusCode() ?? 'N/A';
-                    $monto = number_format($apt->getTotalAmount() ?? 0, 2);
-                    $csv .= "{$citaNum},{fecha},{cliente},{profesional},{servicio},{estado},{$monto}\n";
+                    $rows[] = [
+                        $idx + 1,
+                        $apt['scheduled_at'] ?? 'N/A',
+                        $apt['client_name'] ?? 'N/A',
+                        $apt['professional_name'] ?? 'N/A',
+                        $apt['service_name'] ?? 'Consulta',
+                        $apt['status'] ?? 'N/A',
+                        number_format((float)($apt['amount'] ?? 0), 2, '.', ''),
+                    ];
                 }
                 break;
-
-            default:
-                $csv .= "Tipo de reporte: {$reportType}\n";
-                $csv .= "Periodo: {$startDate} - {$endDate}\n";
         }
 
-        $csv .= "\n========================================\n";
-        $csv .= "Estética Carolina Mora - Reporte Generado Automáticamente";
+        $stream = fopen('php://temp', 'r+');
+        if ($stream === false) {
+            throw new \RuntimeException('No fue posible preparar el archivo CSV.');
+        }
 
-        return $csv;
+        foreach ($rows as $row) {
+            $safeRow = array_map(static function (mixed $value): mixed {
+                if (is_string($value) && preg_match('/^[\t\r ]*[=+\-@]/', $value)) {
+                    return "'" . $value;
+                }
+                return $value;
+            }, $row);
+            if (fputcsv($stream, $safeRow, ',', '"', '') === false) {
+                fclose($stream);
+                throw new \RuntimeException('No fue posible codificar una fila del archivo CSV.');
+            }
+        }
+
+        rewind($stream);
+        $csv = stream_get_contents($stream);
+        fclose($stream);
+        if ($csv === false) {
+            throw new \RuntimeException('No fue posible leer el archivo CSV generado.');
+        }
+
+        return "\xEF\xBB\xBF" . $csv;
     }
 }

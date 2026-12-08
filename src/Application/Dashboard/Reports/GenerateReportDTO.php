@@ -23,14 +23,28 @@ final class GenerateReportDTO
 
     public static function fromArray(array $data, int $actorId, array $actorRoles): self
     {
+        $timezone = new DateTimeZone('America/Bogota');
+        $startDateValue = trim((string)($data['startDate'] ?? ''));
+        $endDateValue = trim((string)($data['endDate'] ?? ''));
+        $startDate = $startDateValue !== ''
+            ? new DateTimeImmutable($startDateValue, $timezone)
+            : new DateTimeImmutable('first day of this month', $timezone);
+        $endDate = $endDateValue !== ''
+            ? new DateTimeImmutable($endDateValue, $timezone)
+            : new DateTimeImmutable('now', $timezone);
+
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDateValue) === 1) {
+            $endDate = $endDate->setTime(23, 59, 59);
+        }
+
         return new self(
-            reportType: $data['reportType'] ?? 'income_summary',
-            startDate: $data['startDate'] ? new DateTimeImmutable($data['startDate'], new DateTimeZone('America/Bogota')) : new DateTimeImmutable('first day of this month', new DateTimeZone('America/Bogota')),
-            endDate: $data['endDate'] ? new DateTimeImmutable($data['endDate'], new DateTimeZone('America/Bogota')) : new DateTimeImmutable('now', new DateTimeZone('America/Bogota')),
-            branchId: $data['branchId'] ?? null,
-            professionalId: $data['professionalId'] ?? null,
-            status: $data['status'] ?? null,
-            format: $data['format'] ?? 'json',
+            reportType: (string)($data['reportType'] ?? 'income_summary'),
+            startDate: $startDate,
+            endDate: $endDate,
+            branchId: isset($data['branchId']) && $data['branchId'] !== '' ? (int)$data['branchId'] : null,
+            professionalId: isset($data['professionalId']) && $data['professionalId'] !== '' ? (int)$data['professionalId'] : null,
+            status: isset($data['status']) && $data['status'] !== '' ? (string)$data['status'] : null,
+            format: (string)($data['format'] ?? 'json'),
             actorId: $actorId,
             actorRoles: $actorRoles
         );
@@ -75,7 +89,8 @@ final class GenerateReportDTO
              // Opcional: no generar error restrictivo para permitir rangos de prueba amplios
         }
 
-        if ($this->endDate > new DateTimeImmutable('now', new DateTimeZone('America/Bogota'))) {
+        $today = new DateTimeImmutable('now', new DateTimeZone('America/Bogota'));
+        if ($this->endDate->format('Y-m-d') > $today->format('Y-m-d')) {
             $errors[] = 'No se pueden generar reportes con fechas futuras';
         }
 

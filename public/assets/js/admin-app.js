@@ -115,14 +115,10 @@ class ApiClient {
                 throw new Error('Sesión expirada. Redirigiendo al login...');
             }
 
-            if (response.status === 403) {
-                throw new Error('No tienes permisos para realizar esta acción.');
-            }
-
             const data = await response.json();
 
             if (!response.ok) {
-                const errorMsg = data.detail || data.title || `Error ${response.status}`;
+                const errorMsg = data.message || data.detail || data.title || `Error ${response.status}`;
                 throw new Error(errorMsg);
             }
 

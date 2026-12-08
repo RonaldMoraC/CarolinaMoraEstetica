@@ -5,8 +5,6 @@ namespace App\Infrastructure\Dashboard\Http;
 
 use App\Application\Dashboard\Reports\GenerateCustomReportUseCase;
 use App\Application\Dashboard\Reports\GenerateReportDTO;
-use App\Application\Shared\Validators\ValidatorInterface;
-use App\Domain\Shared\Exceptions\DomainException;
 use App\Infrastructure\Shared\Helpers\ResponseHelper;
 use App\Infrastructure\Shared\Logging\AppLogger;
 
@@ -20,15 +18,35 @@ final class GenerateReportController
     public function handle(array $params = []): void
     {
         try {
-            // Parse input from request and build DTO using factory method
-            $reportType = $_POST['reportType'] ?? 'income_summary';
-            $startDateStr = $_POST['startDate'] ?? '';
-            $endDateStr = $_POST['endDate'] ?? '';
-            $format = $_POST['format'] ?? 'json';
-            $actorId = (int)($_POST['actorId'] ?? 1);
+            $input = $this->requestData();
+            if ($input === null) {
+                return;
+            }
 
-            // Validate required fields
-            if (empty($reportType) || empty($startDateStr) || empty($endDateStr)) {
+            $reportType = trim((string)($input['reportType'] ?? ''));
+            $startDateStr = trim((string)($input['startDate'] ?? ''));
+            $endDateStr = trim((string)($input['endDate'] ?? ''));
+            $authUser = $params['auth_user'] ?? [];
+            $actorId = (int)($authUser['user_id'] ?? 0);
+            $actorRoles = $authUser['roles'] ?? [];
+            if (!\is_array($actorRoles)) {
+                $actorRoles = [$authUser['role'] ?? $actorRoles];
+            }
+            $actorRoles = array_values(array_unique(array_filter(array_map(
+                static fn($role): string => strtoupper(trim((string)$role)),
+                $actorRoles
+            ))));
+
+            if (array_intersect($actorRoles, ['SUPER_ADMIN', 'MANAGER']) === []) {
+                ResponseHelper::json(
+                    statusCode: 403,
+                    success: false,
+                    message: 'No tienes permisos para generar reportes analíticos.'
+                );
+                return;
+            }
+
+            if ($reportType === '' || $startDateStr === '' || $endDateStr === '') {
                 ResponseHelper::json(
                     statusCode: 400,
                     success: false,
@@ -36,28 +54,17 @@ final class GenerateReportController
                 );
                 return;
             }
-
-            // Parse dates using the DTO factory method (handles America/Bogota timezone)
-            $actorRoles = $_COOKIE['user_role'] ?? '';
-            if (!in_array($actorRoles, ['SUPER_ADMIN', 'BRANCH_ADMIN', 'MANAGER'], true)) {
-                $actorRoles = [];
+            if ($actorId < 1) {
+                ResponseHelper::json(
+                    statusCode: 401,
+                    success: false,
+                    message: 'La sesión no contiene una identidad autenticada válida.'
+                );
+                return;
             }
 
-            $dto = GenerateReportDTO::fromArray(
-                data: [
-                    'reportType' => $reportType,
-                    'startDate' => $startDateStr,
-                    'endDate' => $endDateStr,
-                    'branchId' => $_POST['branchId'] ?? null,
-                    'professionalId' => $_POST['professionalId'] ?? null,
-                    'status' => $_POST['status'] ?? null,
-                    'format' => $format,
-                ],
-                actorId: $actorId,
-                actorRoles: is_array($actorRoles) ? $actorRoles : [$actorRoles]
-            );
+            $dto = GenerateReportDTO::fromArray($input, $actorId, $actorRoles);
 
-            // Validate DTO (includes RBAC checks, date range validation, etc.)
             $validationErrors = $dto->validate();
             if (!empty($validationErrors)) {
                 ResponseHelper::json(
@@ -68,7 +75,6 @@ final class GenerateReportController
                 return;
             }
 
-            // Generate report via use case
             $result = $this->generateReportUseCase->execute($dto);
 
             if ($result->hasError()) {
@@ -80,7 +86,6 @@ final class GenerateReportController
                 return;
             }
 
-            // Return report data with appropriate headers
             ResponseHelper::json(
                 statusCode: 200,
                 success: true,
@@ -105,8 +110,28 @@ final class GenerateReportController
             ResponseHelper::json(
                 statusCode: 500,
                 success: false,
-                message: 'Error al generar reporte: ' . $e->getMessage()
+                message: 'No fue posible generar el reporte. Inténtalo nuevamente.'
             );
         }
+    }
+
+    private function requestData(): ?array
+    {
+        if ($_POST !== []) {
+            return $_POST;
+        }
+
+        $rawBody = file_get_contents('php://input');
+        $data = json_decode($rawBody === false ? '' : $rawBody, true);
+        if (!\is_array($data)) {
+            ResponseHelper::json(
+                statusCode: 400,
+                success: false,
+                message: 'El cuerpo de la solicitud debe ser un objeto JSON válido.'
+            );
+            return null;
+        }
+
+        return $data;
     }
 }
