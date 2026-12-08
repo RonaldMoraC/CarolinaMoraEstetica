@@ -113,17 +113,23 @@ class CreateAppointmentUseCase
         $dayOfWeek = (int) $scheduledTs->format('w');
 
         // 2. Verificar existencia de cliente
-        $stmtCheckClient = $this->pdo->prepare("SELECT user_id FROM user WHERE user_id = :cid LIMIT 1");
+        $stmtCheckClient = $this->pdo->prepare(
+            "SELECT u.user_id
+             FROM user u
+             LEFT JOIN client_profile cp ON cp.client_profile_id = u.user_id
+             WHERE u.user_id = :cid AND cp.archived_at IS NULL
+             LIMIT 1"
+        );
         $stmtCheckClient->bindValue(':cid', $dto->clientProfileId, PDO::PARAM_INT);
         $stmtCheckClient->execute();
         if ($stmtCheckClient->fetchColumn() === false) {
-            throw new DomainException("Cliente #{$dto->clientProfileId} no encontrado.");
+            throw new DomainException("Cliente #{$dto->clientProfileId} no encontrado o archivado.");
         }
 
         // Asegurar integridad referencial en client_profile (FK appointment -> client_profile)
         $stmtEnsureClientProfile = $this->pdo->prepare(
             "INSERT INTO client_profile (client_profile_id, birth_date)
-             VALUES (:cid, '1990-01-01')
+             VALUES (:cid, NULL)
              ON DUPLICATE KEY UPDATE client_profile_id = client_profile_id"
         );
         $stmtEnsureClientProfile->bindValue(':cid', $dto->clientProfileId, PDO::PARAM_INT);

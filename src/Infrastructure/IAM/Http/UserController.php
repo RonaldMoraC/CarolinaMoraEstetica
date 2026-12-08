@@ -60,7 +60,7 @@ final class UserController
         if ($roleFilter === 'staff') {
             $whereClause = "WHERE r.role_code IN ('SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPTIONIST')";
         } elseif ($roleFilter === 'client') {
-            $whereClause = "WHERE r.role_code = 'CLIENT'";
+            $whereClause = "WHERE r.role_code = 'CLIENT' AND cp.archived_at IS NULL";
         }
 
         // Join con user_role y role, uso de account_status (Skill 12)
@@ -71,6 +71,7 @@ final class UserController
                 FROM user u
                 LEFT JOIN user_role ur ON u.user_id = ur.user_id
                 LEFT JOIN role r ON ur.role_id = r.role_id
+                LEFT JOIN client_profile cp ON cp.client_profile_id = u.user_id
                 {$whereClause}
                 ORDER BY u.user_id DESC";
 

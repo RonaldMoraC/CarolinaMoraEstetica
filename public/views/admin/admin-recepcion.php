@@ -16,7 +16,7 @@ ob_start();
 .agenda-toolbar {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
     gap: 12px;
     margin-bottom: 18px;
@@ -33,10 +33,22 @@ ob_start();
     border-radius: 10px;
     gap: 4px;
 }
+.agenda-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
 .agenda-tab {
     border: none;
     background: transparent;
     padding: 8px 16px;
+    min-height: 44px;
     border-radius: 8px;
     font-weight: 600;
     font-size: 0.875rem;
@@ -53,7 +65,132 @@ ob_start();
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
+    flex: 1 1 660px;
+    min-width: 0;
     gap: 8px;
+}
+.agenda-professional-filter {
+    flex: 1 1 190px;
+    min-width: 190px;
+}
+.agenda-professional-filter .form-input {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 16px;
+}
+.agenda-step-controls {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 6px;
+}
+.agenda-step-controls .btn {
+    min-height: 44px;
+    padding: 8px 12px;
+}
+.agenda-date-controls {
+    display: flex;
+    flex: 0 0 155px;
+    min-width: 0;
+    align-items: center;
+}
+#inputDayDate {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 16px;
+}
+#weekRangeLabel {
+    max-width: 100%;
+    color: #475569;
+    font-size: 0.82rem;
+    font-weight: 600;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+#btnNewAppointment {
+    min-height: 48px;
+    padding: 10px 16px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.agenda-toolbar :focus-visible {
+    outline: 3px solid #0F766E;
+    outline-offset: 2px;
+}
+@media (max-width: 992px) {
+    .agenda-toolbar {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+        padding: 12px;
+        margin-bottom: 14px;
+    }
+    .agenda-tabs {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        width: 100%;
+        max-width: 560px;
+        justify-self: center;
+    }
+    .agenda-tab {
+        padding: 10px 8px;
+        font-size: 0.8rem;
+        line-height: 1.25;
+    }
+    .agenda-controls {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        justify-content: stretch;
+        gap: 8px;
+        width: 100%;
+    }
+    .agenda-professional-filter {
+        grid-column: 1 / -1;
+        min-width: 0;
+        width: 100%;
+    }
+    .agenda-professional-filter .form-input {
+        min-height: 48px;
+    }
+    .agenda-step-controls {
+        display: grid;
+        grid-column: 1 / -1;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+        width: 100%;
+        max-width: 560px;
+        justify-self: center;
+    }
+    .agenda-step-controls .btn {
+        width: 100%;
+        min-width: 0;
+        min-height: 48px;
+        padding: 8px 4px;
+        white-space: nowrap;
+    }
+    .agenda-date-controls {
+        grid-column: span 3;
+        width: 100%;
+        min-height: 48px;
+    }
+    .agenda-controls--week .agenda-date-controls {
+        grid-column: 1 / -1;
+    }
+    #inputDayDate {
+        min-height: 48px;
+    }
+    #weekRangeLabel {
+        padding: 8px 0;
+    }
+    #btnNewAppointment {
+        grid-column: span 3;
+        width: 100%;
+        min-height: 48px;
+        padding: 10px 8px;
+        white-space: normal;
+    }
 }
 .new-appointment-form .form-input {
     display: block;
@@ -330,6 +467,32 @@ ob_start();
     font-size: 1.5rem;
     font-weight: 800;
     color: #0F172A;
+}
+@media (max-width: 480px) {
+    .kpi-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-bottom: 14px;
+    }
+    .kpi-mini {
+        min-width: 0;
+        padding: 10px 12px;
+    }
+    .kpi-mini:last-child {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+    }
+    .kpi-mini:last-child .kpi-mini__label {
+        margin: 0;
+    }
+    .kpi-mini:last-child .kpi-mini__val {
+        margin-left: auto;
+        font-size: 1.25rem;
+        text-align: right;
+    }
 }
 
 /* Vista Día (Tabla + Móvil) */
@@ -878,24 +1041,32 @@ ob_start();
 </style>
 
 <div class="agenda-toolbar">
-    <div class="agenda-tabs" role="tablist">
-        <button type="button" class="agenda-tab" id="tabDayView" data-view="day">Hoy / Recepción</button>
-        <button type="button" class="agenda-tab" id="tabWeekView" data-view="week">Calendario Semanal</button>
+    <div class="agenda-tabs" role="group" aria-label="Vista de la agenda">
+        <button type="button" class="agenda-tab" id="tabDayView" data-view="day" aria-pressed="true" aria-controls="sectionDayView">Hoy / Recepción</button>
+        <button type="button" class="agenda-tab" id="tabWeekView" data-view="week" aria-pressed="false" aria-controls="sectionWeekView">Calendario Semanal</button>
     </div>
 
     <div class="agenda-controls">
-        <select id="filterProfessional" class="form-input" style="min-width:190px;padding:7px 10px;">
-            <option value="">Todos los profesionales</option>
-        </select>
+        <div class="agenda-professional-filter">
+            <label class="agenda-sr-only" for="filterProfessional">Filtrar por profesional</label>
+            <select id="filterProfessional" class="form-input">
+                <option value="">Todos los profesionales</option>
+            </select>
+        </div>
 
-        <button type="button" class="btn btn--secondary btn--sm" id="btnNavPrev">&larr; Anterior</button>
-        <button type="button" class="btn btn--secondary btn--sm" id="btnNavToday">Hoy</button>
-        <button type="button" class="btn btn--secondary btn--sm" id="btnNavNext">Siguiente &rarr;</button>
+        <div class="agenda-step-controls" role="group" aria-label="Navegar por fechas">
+            <button type="button" class="btn btn--secondary btn--sm" id="btnNavPrev" aria-label="Ir al periodo anterior">&larr; Anterior</button>
+            <button type="button" class="btn btn--secondary btn--sm" id="btnNavToday" aria-label="Ir a hoy">Hoy</button>
+            <button type="button" class="btn btn--secondary btn--sm" id="btnNavNext" aria-label="Ir al periodo siguiente">Siguiente &rarr;</button>
+        </div>
 
-        <input type="date" id="inputDayDate" class="form-input" style="width:155px;padding:6px 10px;">
-        <span id="weekRangeLabel" style="font-size:0.85rem;font-weight:600;color:#475569;display:none;"></span>
+        <div class="agenda-date-controls">
+            <label class="agenda-sr-only" for="inputDayDate">Elegir fecha de la agenda</label>
+            <input type="date" id="inputDayDate" class="form-input">
+            <span id="weekRangeLabel" style="display:none;"></span>
+        </div>
 
-        <button type="button" class="btn btn--primary" id="btnNewAppointment" style="font-weight:700;">
+        <button type="button" class="btn btn--primary" id="btnNewAppointment">
             + Nueva Cita
         </button>
     </div>
@@ -1054,6 +1225,9 @@ ob_start();
         await Promise.all([loadProfessionals(), loadServices(), loadProducts()]);
         setView(currentView);
         bindGlobalEvents();
+        if (new URLSearchParams(window.location.search).has('client_id')) {
+            await openNewAppointmentModal();
+        }
     }
 
     async function loadProfessionals() {
@@ -1127,10 +1301,13 @@ ob_start();
         currentView = view;
         document.getElementById('tabDayView').classList.toggle('agenda-tab--active', view === 'day');
         document.getElementById('tabWeekView').classList.toggle('agenda-tab--active', view === 'week');
+        document.getElementById('tabDayView').setAttribute('aria-pressed', String(view === 'day'));
+        document.getElementById('tabWeekView').setAttribute('aria-pressed', String(view === 'week'));
         document.getElementById('sectionDayView').style.display = view === 'day' ? 'block' : 'none';
         document.getElementById('sectionWeekView').style.display = view === 'week' ? 'block' : 'none';
         document.getElementById('inputDayDate').style.display = view === 'day' ? 'inline-block' : 'none';
         document.getElementById('weekRangeLabel').style.display = view === 'week' ? 'inline-block' : 'none';
+        document.querySelector('.agenda-controls').classList.toggle('agenda-controls--week', view === 'week');
         loadAppointments();
     }
 
@@ -1422,7 +1599,7 @@ ob_start();
     async function openNewAppointmentModal(preDate = null, preHour = null) {
         let clients = [];
         try {
-            const res = await api().get('/api/v1/admin/users?role_id=5');
+            const res = await api().get('/api/v1/admin/users?role=client');
             clients = Array.isArray(res.data) ? res.data : (res.data?.users || []);
         } catch (e) { console.error(e); }
 
@@ -1466,7 +1643,7 @@ ob_start();
                 <div id="quickClientBox" class="quick-client-box" hidden>
                     <div class="quick-client-box__header">
                         <strong class="quick-client-box__title">Registro rápido de paciente</strong>
-                        <p class="quick-client-box__description">Ingresa los datos básicos. Nombre, apellido y teléfono son necesarios.</p>
+                        <p class="quick-client-box__description">Ingresa nombre, apellido, teléfono y correo para crear la ficha sin habilitar el acceso a la PWA.</p>
                     </div>
                     <div class="quick-client-grid">
                         <div class="quick-client-field">
@@ -1482,8 +1659,8 @@ ob_start();
                             <input type="tel" id="qcPhone" class="form-input" autocomplete="tel" inputmode="tel" aria-required="true" disabled>
                         </div>
                         <div class="quick-client-field">
-                            <label for="qcEmail">Correo electrónico <span style="font-weight:400;color:#64748B;">(opcional)</span></label>
-                            <input type="email" id="qcEmail" class="form-input" autocomplete="email" inputmode="email" disabled>
+                            <label for="qcEmail">Correo electrónico <span aria-hidden="true">*</span></label>
+                            <input type="email" id="qcEmail" class="form-input" autocomplete="email" inputmode="email" aria-required="true" disabled>
                         </div>
                     </div>
                     <div id="quickClientFeedback" class="quick-client-feedback" role="status" aria-live="polite" hidden></div>
@@ -1552,6 +1729,12 @@ ob_start();
                 : 'No se encontraron pacientes con ese criterio.';
         };
         clientSearchInput.addEventListener('input', () => filterClients(clientSearchInput.value));
+        const requestedClientId = new URLSearchParams(window.location.search).get('client_id');
+        if (requestedClientId && Array.from(clientSelect.options).some(option => option.value === requestedClientId)) {
+            clientSelect.value = requestedClientId;
+            clientSearchInput.value = clientSelect.selectedOptions[0].textContent.trim();
+            filterClients(clientSearchInput.value);
+        }
 
         document.getElementById('btnToggleQuickClient').addEventListener('click', () => {
             const box = document.getElementById('quickClientBox');
@@ -1576,13 +1759,13 @@ ob_start();
             const last = document.getElementById('qcLast').value.trim();
             const phone = document.getElementById('qcPhone').value.trim();
             const emailInput = document.getElementById('qcEmail');
-            const email = emailInput.value.trim() || `pac_${Date.now()}@carolinamora.local`;
-            if (!first || !last || !phone) {
-                setQuickClientFeedback('Completa el nombre, el apellido y el teléfono para continuar.');
-                document.getElementById(!first ? 'qcFirst' : !last ? 'qcLast' : 'qcPhone').focus();
+            const email = emailInput.value.trim();
+            if (!first || !last || !phone || !email) {
+                setQuickClientFeedback('Completa nombre, apellido, teléfono y correo para continuar.');
+                document.getElementById(!first ? 'qcFirst' : !last ? 'qcLast' : !phone ? 'qcPhone' : 'qcEmail').focus();
                 return;
             }
-            if (emailInput.value.trim() && !emailInput.checkValidity()) {
+            if (!emailInput.checkValidity()) {
                 setQuickClientFeedback('Revisa el formato del correo electrónico.');
                 emailInput.focus();
                 return;
@@ -1591,16 +1774,15 @@ ob_start();
             quickClientSaveButton.disabled = true;
             quickClientSaveButton.textContent = 'Guardando paciente…';
             try {
-                const res = await api().post('/api/v1/admin/users', {
+                const res = await api().post('/api/v1/clinical/patients', {
                     first_name: first,
                     last_name: last,
                     auth_phone: phone,
-                    email: email,
-                    role_id: 5,
-                    password: 'Cm_' + Math.random().toString(36).slice(2, 10)
+                    email: email
                 });
                 const newUser = res.data;
-                const uid = newUser?.user_id || newUser?.id;
+                const uid = newUser?.client_profile_id;
+                if (!uid) throw new Error('El servidor no devolvió el identificador del paciente.');
                 const opt = document.createElement('option');
                 opt.value = uid;
                 opt.textContent = `${first} ${last} · ${phone}`;
@@ -2334,9 +2516,17 @@ ob_start();
                         ${escapeHtml(br.receipt_footer || '')}
                     </div>
                 </div>
-                <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+                <div style="display:flex;align-items:flex-end;justify-content:flex-end;gap:8px;margin-top:14px;flex-wrap:wrap;">
+                    <label style="display:flex;flex:1 1 145px;flex-direction:column;gap:4px;font-size:0.75rem;color:#475569;">
+                        Formato de papel
+                        <select class="form-input" data-receipt-paper style="min-height:44px;">
+                            <option value="pos80">POS térmico · 80 mm</option>
+                            <option value="pos58">POS térmico · 58 mm</option>
+                            <option value="a5">Hoja · A5</option>
+                        </select>
+                    </label>
                     <button type="button" class="btn btn--secondary" onclick="AdminApp.getModal().close()">Cerrar</button>
-                    <button type="button" class="btn btn--primary" onclick="window.print()">🖨️ Imprimir Recibo</button>
+                    <button type="button" class="btn btn--primary" onclick="AdminApp.printReceipt(this)">🖨️ Imprimir Recibo</button>
                 </div>
             `;
             modal().open({ title: `Recibo ${inv.invoice_number}`, body: html, size: 'md' });

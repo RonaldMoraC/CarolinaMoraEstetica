@@ -26,6 +26,8 @@ use App\Infrastructure\Booking\Http\AddServiceDuringAppointmentController;
 use App\Infrastructure\Booking\Http\AddProductDuringAppointmentController;
 use App\Infrastructure\Booking\Http\CompleteServiceExtraController;
 use App\Infrastructure\Dashboard\Http\AdminMetricsController;
+use App\Infrastructure\Dashboard\Http\AdminAnalyticsController;
+use App\Infrastructure\Dashboard\Http\GenerateReportController;
 use App\Infrastructure\Catalog\Http\BrowseCatalogController;
 use App\Infrastructure\Catalog\Http\AdminServicesController;
 use App\Infrastructure\Catalog\Http\CreateServiceController;
@@ -202,8 +204,11 @@ $router->group('/api/v1/clinical', function(Router $r) {
     $r->get('/history/{id}', [GetClinicalHistoryController::class, 'getById']);
     $r->get('/history/appointment/{id}', [GetClinicalHistoryController::class, 'getByAppointmentId']);
     $r->get('/patients', [PatientClinicalController::class, 'list']);
+    $r->post('/patients', [PatientClinicalController::class, 'create']);
     $r->get('/patients/{id}', [PatientClinicalController::class, 'show']);
     $r->put('/patients/{id}', [PatientClinicalController::class, 'update']);
+    $r->delete('/patients/{id}', [PatientClinicalController::class, 'archive']);
+    $r->patch('/patients/{id}/restore', [PatientClinicalController::class, 'restore']);
 }, [AuthMiddleware::class]);
 
 // Rutas Protegidas para Facturación, Caja POS e IVA Configurable
