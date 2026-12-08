@@ -22,9 +22,17 @@ final class GetDashboardMetricsUseCase
         // 1. Ingresos y Tendencia
         $rev = $this->repository->getMonthRevenue($currentMonth);
         $prevRev = $this->repository->getPreviousMonthRevenue($prevMonth);
-        $revTrend = $prevRev > 0 
-            ? ($rev >= $prevRev ? 'â²' : 'â¼') . ' ' . round((abs($rev - $prevRev) / $prevRev) * 100) . '% vs mes ant.'
-            : 'â¬ Sin datos previos';
+        if ($prevRev <= 0) {
+            $revTrend = $rev > 0
+                ? 'Sin ingresos el mes anterior'
+                : 'Sin ingresos este mes ni el anterior';
+        } elseif ($rev === $prevRev) {
+            $revTrend = 'Sin variacion vs mes anterior';
+        } else {
+            $direction = $rev > $prevRev ? 'Aumento ' : 'Descenso ';
+            $percentage = round((abs($rev - $prevRev) / $prevRev) * 100);
+            $revTrend = $direction . $percentage . '% vs mes anterior';
+        }
 
         // 2. Citas y Ocupación
         $totalCitas = $this->repository->getMonthAppointmentCount($currentMonth);

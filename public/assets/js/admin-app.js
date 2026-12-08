@@ -611,7 +611,74 @@ const AdminApp = (() => {
         getApi() { return api; },
         getStore() { return store; },
         getAlerts() { return alerts; },
-        getModal() { return modal; }
+        getModal() { return modal; },
+
+        printReceipt(button) {
+            const modalBody = button.closest('.modal__body');
+            const receipt = modalBody?.querySelector('#printableReceipt');
+            const formatKey = modalBody?.querySelector('[data-receipt-paper]')?.value || 'pos80';
+            const formats = {
+                pos58: { size: '58mm auto', margin: '3mm', type: 'pos' },
+                pos80: { size: '80mm auto', margin: '3mm', type: 'pos' },
+                a5: { size: 'A5 portrait', margin: '10mm', type: 'sheet' }
+            };
+            const format = formats[formatKey] || formats.pos80;
+
+            if (!receipt) {
+                alerts?.error('No se encontró el contenido del recibo para imprimir.');
+                return;
+            }
+
+            const printWindow = window.open('', '_blank', 'width=480,height=720');
+            if (!printWindow) {
+                alerts?.error('El navegador bloqueó la ventana de impresión. Permite ventanas emergentes e inténtalo de nuevo.');
+                return;
+            }
+
+            printWindow.document.open();
+            printWindow.document.write(`<!doctype html>
+                <html lang="es">
+                    <head>
+                        <meta charset="UTF-8">
+                        <meta name="viewport" content="width=device-width, initial-scale=1">
+                        <title>Recibo</title>
+                        <style>
+                            @page { size: ${format.size}; margin: ${format.margin}; }
+                            * { box-sizing: border-box; }
+                            html, body { width: 100%; margin: 0; padding: 0; }
+                            body { font-family: Arial, sans-serif; color: #111; }
+                            #printableReceipt {
+                                width: 100% !important;
+                                max-width: 100% !important;
+                                margin: 0 !important;
+                                padding: 0 !important;
+                                border: 0 !important;
+                                border-radius: 0 !important;
+                                background: #fff !important;
+                                color: #111 !important;
+                                box-shadow: none !important;
+                            }
+                            #printableReceipt table { width: 100% !important; table-layout: fixed; border-collapse: collapse; }
+                            #printableReceipt th, #printableReceipt td { overflow-wrap: anywhere; }
+                            #printableReceipt hr { border: 0; border-top: 1px dashed #666 !important; }
+                            body[data-paper="pos"] #printableReceipt { font-size: 10px !important; line-height: 1.35 !important; }
+                            body[data-paper="pos"] #printableReceipt > div:first-child strong { font-size: 12px !important; }
+                            body[data-paper="pos"] #printableReceipt table { font-size: 9px !important; }
+                            body[data-paper="sheet"] #printableReceipt { font-size: 12px !important; }
+                            @media print {
+                                body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+                                #printableReceipt, #printableReceipt tr { break-inside: avoid; }
+                            }
+                        </style>
+                    </head>
+                    <body data-paper="${format.type}">
+                        ${receipt.outerHTML}
+                    </body>
+                </html>`);
+            printWindow.document.close();
+            printWindow.focus();
+            printWindow.print();
+        }
     };
 })();
 
