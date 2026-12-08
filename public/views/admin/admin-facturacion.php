@@ -327,7 +327,7 @@ ob_start();
             const d = res.data;
             const inv = d.invoice, br = d.branch, cl = d.client, items = d.items || [];
             const html = `
-                <div style="font-family:monospace;background:#FFF;padding:18px;border:1px dashed #CBD5E1;border-radius:10px;">
+                <div id="printableReceipt" style="font-family:monospace;background:#FFF;padding:18px;border:1px dashed #CBD5E1;border-radius:10px;">
                     <div style="text-align:center;margin-bottom:10px;">
                         <strong style="font-size:1.1rem;">${escapeHtml(br.name)}</strong><br>
                         <small>${escapeHtml(br.address || '')}</small><br>
@@ -348,9 +348,17 @@ ob_start();
                     </div>
                     <div style="text-align:center;margin-top:10px;font-size:0.78rem;color:#64748B;">${escapeHtml(br.receipt_footer || '')}</div>
                 </div>
-                <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+                <div style="display:flex;align-items:flex-end;justify-content:flex-end;gap:8px;margin-top:12px;flex-wrap:wrap;">
+                    <label style="display:flex;flex:1 1 145px;flex-direction:column;gap:4px;font-size:0.75rem;color:#475569;">
+                        Formato de papel
+                        <select class="form-input" data-receipt-paper style="min-height:44px;">
+                            <option value="pos80">POS térmico · 80 mm</option>
+                            <option value="pos58">POS térmico · 58 mm</option>
+                            <option value="a5">Hoja · A5</option>
+                        </select>
+                    </label>
                     <button type="button" class="btn btn--secondary" onclick="AdminApp.getModal().close()">Cerrar</button>
-                    <button type="button" class="btn btn--primary" onclick="window.print()">🖨️ Imprimir</button>
+                    <button type="button" class="btn btn--primary" onclick="AdminApp.printReceipt(this)">🖨️ Imprimir Recibo</button>
                 </div>
             `;
             modal().open({ title: `Recibo ${inv.invoice_number}`, body: html, size: 'md' });

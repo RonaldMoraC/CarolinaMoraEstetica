@@ -547,7 +547,7 @@ final class GetInvoicesController
         $items = $itStmt->fetchAll(PDO::FETCH_ASSOC);
 
         $pmStmt = $this->pdo->prepare("
-            SELECT ip.payment_id, ip.amount_paid, ip.gateway_transaction_reference, ip.payment_timestamp, pm.method_code, pm.display_name
+            SELECT ip.payment_id, ip.amount_paid, ip.gateway_transaction_reference, ip.payment_timestamp, pm.method_code, pm.name AS display_name
             FROM invoice_payment ip
             INNER JOIN payment_method pm ON ip.method_id = pm.method_id
             WHERE ip.invoice_id = :id

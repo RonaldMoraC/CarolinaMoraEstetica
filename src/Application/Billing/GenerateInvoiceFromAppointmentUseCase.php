@@ -281,44 +281,49 @@ class GenerateInvoiceFromAppointmentUseCase
             $stmt = $this->pdo->prepare("
                 SELECT
                     asv.service_id,
+                    asv.status,
                     COALESCE(asv.agreed_price, asv.base_price_at_booking) AS unit_price,
                     asv.price_adjustment_reason,
                     CONCAT('SRV-', s.service_id) AS service_code,
                     s.name AS service_name
                 FROM appointment_service asv
-                INNER JOIN service s ON asv.service_id = s.service_id
+                LEFT JOIN service s ON asv.service_id = s.service_id
                 WHERE asv.appointment_id = :appointmentId
-                  AND asv.status = 'ACTIVE'
                 ORDER BY asv.appointment_service_id ASC
             ");
             $stmt->execute([':appointmentId' => $appointment->getAppointmentId()]);
             $bookedRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-            if (!empty($bookedRows)) {
-                foreach ($bookedRows as $row) {
-                    $price = Money::fromDecimal((float) $row['unit_price']);
-                    $desc = (string) $row['service_name'];
-                    if (!empty($row['price_adjustment_reason'])) {
-                        $desc .= ' (' . $row['price_adjustment_reason'] . ')';
-                    }
-                    $items[] = new InvoiceItem(
-                        invoiceId: 0,
-                        itemType: 'SERVICE',
-                        referenceId: (int) $row['service_id'],
-                        referenceCode: (string) ($row['service_code'] ?? ('SRV-' . $row['service_id'])),
-                        description: $desc,
-                        quantity: 1.0,
-                        unitPrice: $price,
-                        discountAmount: Money::fromDecimal(0.0),
-                        taxRate: 0.0,
-                        taxAmount: Money::fromDecimal(0.0),
-                        lineTotal: $price,
-                        appointmentId: $appointment->getAppointmentId(),
-                        professionalProfileId: $appointment->getProfessionalProfileId(),
-                        sortOrder: $sortOrder++
-                    );
+            foreach ($bookedRows as $row) {
+                if (($row['status'] ?? '') !== 'ACTIVE') {
+                    continue;
                 }
-            } elseif ($appointment->getServiceId() > 0) {
+
+                $price = Money::fromDecimal((float) $row['unit_price']);
+                $desc = (string) $row['service_name'];
+                if (!empty($row['price_adjustment_reason'])) {
+                    $desc .= ' (' . $row['price_adjustment_reason'] . ')';
+                }
+                $items[] = new InvoiceItem(
+                    invoiceId: 0,
+                    itemType: 'SERVICE',
+                    referenceId: (int) $row['service_id'],
+                    referenceCode: (string) ($row['service_code'] ?? ('SRV-' . $row['service_id'])),
+                    description: $desc,
+                    quantity: 1.0,
+                    unitPrice: $price,
+                    discountAmount: Money::fromDecimal(0.0),
+                    taxRate: 0.0,
+                    taxAmount: Money::fromDecimal(0.0),
+                    lineTotal: $price,
+                    appointmentId: $appointment->getAppointmentId(),
+                    professionalProfileId: $appointment->getProfessionalProfileId(),
+                    sortOrder: $sortOrder++
+                );
+            }
+
+            // Only legacy appointments with no service rows may use the compatibility fallback.
+            if (empty($bookedRows) && $appointment->getServiceId() > 0) {
                 $sStmt = $this->pdo->prepare("SELECT service_id, CONCAT('SRV-', service_id) AS service_code, name, base_price FROM service WHERE service_id = :sid LIMIT 1");
                 $sStmt->execute([':sid' => $appointment->getServiceId()]);
                 $sRow = $sStmt->fetch(PDO::FETCH_ASSOC);
