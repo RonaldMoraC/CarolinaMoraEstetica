@@ -164,7 +164,7 @@ final class UserController
             // Email es opcional, puede ser null
             $emailForDb = $email === '' ? null : $email;
 
-            $phone        = trim((string)($input['phone'] ?? $input['auth_phone'] ?? ''));
+            $phone        = trim((string)($input['phone'] ?? $input['auth_phone'] ?? $input['phone_number'] ?? ''));
             $roleCode     = (string)($input['role'] ?? 'CLIENT');
             $isActive     = (int)($input['is_active'] ?? 1);
             $status       = $isActive ? 'ACTIVE' : 'SUSPENDED';

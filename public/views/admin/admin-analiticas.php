@@ -136,6 +136,37 @@ ob_start();
     </div>
 </section>
 
+<!-- Sección de Reportes Personalizados -->
+<section class="report-config-section" style="margin-top: 32px; padding: 24px; background: #f8f9fa; border-radius: 8px;">
+    <h3 class="section__title" style="color: #6f42c1; margin-bottom: 20px;">Generar Reportes Personalizados</h3>
+
+    <div class="export-actions" style="display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; align-items: center;">
+        <select id="reportType" style="padding: 8px 12px; border: 1px solid #dee2e6; border-radius: 4px; font-size: 0.9rem;">
+            <option value="income_summary">Resumen de Ingresos</option>
+            <option value="professional_performance">Rendimiento Profesional</option>
+            <option value="service_demand">Demanda de Servicios</option>
+            <option value="client_retention">Retención de Clientes</option>
+            <option value="appointments_detail">Detalle de Citas</option>
+        </select>
+
+        <label style="font-size: 0.8rem; color: #666; margin-right: 8px;">Desde:</label>
+        <input type="date" id="startDate" style="padding: 8px 12px; border: 1px solid #dee2e6; border-radius: 4px; font-size: 0.9rem;">
+
+        <label style="font-size: 0.8rem; color: #666; margin-right: 8px;">Hasta:</label>
+        <input type="date" id="endDate" style="padding: 8px 12px; border: 1px solid #dee2e6; border-radius: 4px; font-size: 0.9rem;">
+
+        <button id="generateReportBtn" style="padding: 8px 20px; background: #6f42c1; color: white; border: none; border-radius: 4px; font-size: 0.9rem; cursor: pointer;">Generar Reporte</button>
+
+        <select id="exportFormat" style="padding: 8px 12px; border: 1px solid #dee2e6; border-radius: 4px; font-size: 0.9rem;">
+            <option value="json">JSON</option>
+            <option value="pdf">PDF</option>
+            <option value="excel">Excel</option>
+        </select>
+    </div>
+
+    <div id="reportResult" style="margin-top: 20px; min-height: 40px; display: none;"></div>
+</section>
+
 <!-- Gráficos -->
 <div class="chart-section">
     <!-- Volumen por categoría -->
@@ -332,6 +363,155 @@ document.addEventListener('DOMContentLoaded', () => {
         div.textContent = str;
         return div.innerHTML;
     }
+});
+
+/**
+ * Generador de reportes personalizados con filtros y exportación
+ */
+document.addEventListener('DOMContentLoaded', () => {
+    // Inicializar generador de reportes si la API está disponible
+    const api = window.adminApi;
+    const reportResultDiv = document.getElementById('reportResult');
+    const generateReportBtn = document.getElementById('generateReportBtn');
+    const reportTypeSelect = document.getElementById('reportType');
+    const exportFormatSelect = document.getElementById('exportFormat');
+    const startDateInput = document.getElementById('startDate');
+    const endDateInput = document.getElementById('endDate');
+
+    // Establecer fechas por defecto (último mes)
+    const today = new Date();
+    const firstDayOfLastMonth = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+    const lastDayOfLastMonth = new Date(today.getFullYear(), today.getMonth(), 0);
+
+    startDateInput.value = firstDayOfLastMonth.toISOString().split('T')[0];
+    endDateInput.value = lastDayOfLastMonth.toISOString().split('T')[0];
+
+    /**
+     * Formatea una fecha para envío a la API (America/Bogota timezone)
+     */
+    function formatDateForApi(dateInput) {
+        const date = new Date(dateInput);
+        const bogotaTz = new DateTimeZone('America/Bogota');
+        const dateImmutable = new DateTimeImmutable(date.toISOString(), bogotaTz);
+        return dateImmutable->format('Y-m-d');
+    }
+
+    /**
+     * Genera un reporte personalizado con los filtros seleccionados
+     */
+    async function generarReportePersonalizado() {
+        if (!api) {
+            mostrarResultado('API no disponible', 'error');
+            return;
+        }
+
+        const reportType = reportTypeSelect.value;
+        const startDate = formatDateForApi(startDateInput.value);
+        const endDate = formatDateForApi(endDateInput.value);
+
+        // Validar rango de fechas
+        if (new Date(startDate) > new Date(endDate)) {
+            mostrarResultado('La fecha de inicio no puede ser posterior a la fecha de fin', 'error');
+            return;
+        }
+
+        try {
+            const res = await api.post('/api/v1/admin/reports/generate', {
+                reportType,
+                startDate,
+                endDate,
+                format: exportFormatSelect.value
+            });
+
+            if (res.success && res.data) {
+                mostrarResultado(res.data, 'success');
+            } else {
+                mostrarResultado(res.error || 'Error desconocido al generar reporte', 'error');
+            }
+        } catch (error) {
+            console.error('[Reportes] Error:', error);
+            mostrarResultado('Error al conectar con el servidor', 'error');
+        }
+    }
+
+    /**
+     * Muestra el resultado del reporte
+     */
+    function mostrarResultado(resultado, tipo) {
+        reportResultDiv.style.display = 'block';
+
+        if (tipo === 'success') {
+            reportResultDiv.style.background = '#d4edda';
+            reportResultDiv.style.border = '1px solid #28a745';
+            reportResultDiv.style.color = '#155724';
+
+            if (resultado.hasError) {
+                reportResultDiv.innerHTML = \`
+                    <strong>Error:</strong> \${resultado.errorMessage || 'Error desconocido'}\n
+                    <pre>\${JSON.stringify(resultado.data, null, 2)}</pre>
+                \`;
+            } else {
+                // Determinar mensaje cuando no hay datos
+                const noDataMessage = resultado.hasData === false || (resultado.data && Array.isArray(resultado.data) && resultado.data.length === 0)
+                    ? '<div class="text-center text-muted p-3"><em>No hay información para mostrar en el periodo seleccionado</em></div>'
+                    : '';
+
+                reportResultDiv.innerHTML = \`
+                    <strong>Reporte generado:</strong> \${resultado.fileName}\n
+                    <strong>Formato:</strong> \${resultado.format}\n
+                    <strong>MIME Type:</strong> \${resultado.contentType}\n
+                    <strong>Disposición:</strong> \${resultado.contentDisposition}\n\n
+                    \${resultado.hasData ? '<pre>' + JSON.stringify(resultado.data, null, 2) + '</pre>' : noDataMessage}
+                \`;
+            }
+        } else {
+            reportResultDiv.style.background = '#f8d7da';
+            reportResultDiv.style.border = '1px solid #dc3545';
+            reportResultDiv.style.color = '#721f21';
+            reportResultDiv.innerHTML = \`<strong>Error:</strong> \${resultado}\`;
+        }
+    }
+
+    /**
+     * Descarga el archivo generado
+     */
+    function descargarArchivo(contentDisposition, fileName) {
+        // Si el resultado tiene información para descargar
+        const parts = contentDisposition.split(';');
+        let disposition = 'inline';
+        let file_name = fileName;
+
+        parts.forEach(part => {
+            part = part.trim();
+            if (part.startsWith('attachment') || part.startsWith('inline')) {
+                disposition = part;
+            }
+            if (part.startsWith('filename=')) {
+                file_name = part.substring(9).replace(/"/g, '').trim();
+            }
+        });
+
+        // Crear enlace de descarga
+        const link = document.createElement('a');
+        link.href = window.location.href; // URL base
+        link.download = file_name;
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+
+    // Event listeners
+    generateReportBtn.addEventListener('click', generarReportePersonalizado);
+
+    // Permitir Enter en los campos de fecha
+    [startDateInput, endDateInput].forEach(input => {
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                generarReportePersonalizado();
+            }
+        });
+    });
 });
 JS;
 

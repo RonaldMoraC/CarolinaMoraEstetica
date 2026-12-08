@@ -123,14 +123,14 @@ final class PdoAppointmentStatusRepository implements AppointmentStatusRepositor
         // RESCHEDULED → PENDING, CONFIRMED, CANCELLED (vuelve al flujo)
 
         $validTransitions = [
-            'PENDING'      => ['CONFIRMED', 'CANCELLED', 'RESCHEDULED'],
-            'CONFIRMED'    => ['IN_PROGRESS', 'CANCELLED', 'NOSHOW', 'RESCHEDULED'],
+            'PENDING'      => ['CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS', 'CANCELLED', 'RESCHEDULED'],
+            'CONFIRMED'    => ['CHECKED_IN', 'IN_PROGRESS', 'CANCELLED', 'NOSHOW', 'RESCHEDULED'],
+            'CHECKED_IN'   => ['IN_PROGRESS', 'CANCELLED', 'NOSHOW'],
             'IN_PROGRESS'  => ['COMPLETED'],
             'COMPLETED'    => [],
             'CANCELLED'    => [],
             'NOSHOW'       => [],
             'RESCHEDULED'  => ['PENDING', 'CONFIRMED', 'CANCELLED'],
-            'CHECKED_IN'   => ['IN_PROGRESS', 'CANCELLED', 'NOSHOW'],
         ];
 
         $allowed = $validTransitions[$fromCode] ?? [];

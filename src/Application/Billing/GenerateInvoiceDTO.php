@@ -23,7 +23,10 @@ class GenerateInvoiceDTO
         public int $actorId,
         public array $actorRoles,
         public string $paymentMethod,
-        ?string $gatewayRef = null,
-        ?string $notes = null
+        public ?string $gatewayRef = null,
+        public ?string $notes = null,
+        public bool $deferPayment = false,
+        public ?int $branchId = 1,
+        public float $discountAmount = 0.0
     ) {}
 }

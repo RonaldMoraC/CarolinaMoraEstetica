@@ -19,4 +19,19 @@ class GenerateInvoiceResult
         public bool $alreadyExists = false,
         public ?Appointment $appointment = null
     ) {}
+
+    public function getInvoice(): ?object
+    {
+        return $this->invoice;
+    }
+
+    public function alreadyExists(): bool
+    {
+        return $this->alreadyExists;
+    }
+
+    public function getAppointment(): ?Appointment
+    {
+        return $this->appointment;
+    }
 }

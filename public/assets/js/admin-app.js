@@ -76,9 +76,13 @@ class ApiClient {
      * @returns {Promise<object>}
      */
     async request(method, endpoint, body = null) {
-        const url = endpoint.startsWith('http')
-            ? endpoint
-            : `${this.baseUrl}${endpoint}`;
+        let normalizedEndpoint = endpoint;
+        if (this.baseUrl.endsWith('/api/v1') && normalizedEndpoint.startsWith('/api/v1/')) {
+            normalizedEndpoint = normalizedEndpoint.substring('/api/v1'.length);
+        }
+        const url = normalizedEndpoint.startsWith('http')
+            ? normalizedEndpoint
+            : `${this.baseUrl}${normalizedEndpoint}`;
 
         // Técnica de Method Spoofing (Skill 10: Robustez Perimetral)
         // Si el método es PUT, PATCH o DELETE, lo enviamos como POST para evitar que 
@@ -338,17 +342,18 @@ class ModalManager {
      */
     open({ title, content, body, size = 'md', fullscreenMobile = false, onClose, closeOnOverlay = true }) {
         const htmlContent = content || body || '';
+        this.closeOnOverlay = closeOnOverlay;
 
         // Crear o reutilizar el modal
         if (!this.modalEl) {
             this.modalEl = document.createElement('div');
-            this.modalEl.className = 'modal';
+            this.modalEl.className = 'modal-overlay';
             this.modalEl.innerHTML = `
                 <div class="modal__backdrop"></div>
-                <div class="modal__content" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+                <div class="modal modal__content" role="dialog" aria-modal="true" aria-labelledby="modal-title">
                     <div class="modal__header">
                         <h3 class="modal__title" id="modal-title"></h3>
-                        <button class="modal__close" aria-label="Cerrar">&times;</button>
+                        <button type="button" class="modal__close" aria-label="Cerrar">&times;</button>
                     </div>
                     <div class="modal__body"></div>
                     <div class="modal__footer"></div>
@@ -358,9 +363,14 @@ class ModalManager {
             // Evento cerrar
             this.modalEl.querySelector('.modal__close').addEventListener('click', () => this.close());
 
-            // Click en backdrop
-            this.modalEl.querySelector('.modal__backdrop').addEventListener('click', (e) => {
-                if (closeOnOverlay) {
+            // Click en backdrop o overlay
+            this.modalEl.querySelector('.modal__backdrop').addEventListener('click', () => {
+                if (this.closeOnOverlay) {
+                    this.close();
+                }
+            });
+            this.modalEl.addEventListener('click', (e) => {
+                if (e.target === this.modalEl && this.closeOnOverlay) {
                     this.close();
                 }
             });
@@ -377,7 +387,7 @@ class ModalManager {
 
         // Configurar clases de tamaño
         const modalContent = this.modalEl.querySelector('.modal__content');
-        modalContent.classList.remove('modal--sm', 'modal--md', 'modal--lg', 'modal--fullscreen-mobile');
+        modalContent.classList.remove('modal--sm', 'modal--md', 'modal--lg', 'modal--xl', 'modal--fullscreen-mobile');
         modalContent.classList.add(`modal--${size}`);
         if (fullscreenMobile) {
             modalContent.classList.add('modal--fullscreen-mobile');
@@ -386,6 +396,11 @@ class ModalManager {
         // Llenar contenido
         this.modalEl.querySelector('.modal__title').textContent = title;
         this.modalEl.querySelector('.modal__body').innerHTML = htmlContent;
+        const footerEl = this.modalEl.querySelector('.modal__footer');
+        if (footerEl) {
+            footerEl.innerHTML = '';
+            footerEl.style.display = 'none';
+        }
 
         // Guardar callback de cierre
         this.onCloseCallback = onClose;
@@ -599,6 +614,38 @@ const AdminApp = (() => {
         getModal() { return modal; }
     };
 })();
+
+window.getBogotaDateStr = function(date = new Date()) {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Bogota',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+    }).formatToParts(date);
+    const map = {};
+    parts.forEach(p => { map[p.type] = p.value; });
+    return `${map.year}-${map.month}-${map.day}`;
+};
+
+window.formatCOP = function(amount) {
+    const num = Number(amount || 0);
+    return new Intl.NumberFormat('es-CO', {
+        style: 'currency',
+        currency: 'COP',
+        maximumFractionDigits: 0
+    }).format(isNaN(num) ? 0 : num);
+};
+
+window.escapeHtml = function(str) {
+    if (str === null || str === undefined) return '';
+    return String(str).replace(/[&<>"']/g, m => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+    }[m]));
+};
 
 // Auto-inicializar al cargar el DOM
 document.addEventListener('DOMContentLoaded', () => {

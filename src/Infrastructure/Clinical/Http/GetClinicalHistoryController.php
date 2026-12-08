@@ -6,6 +6,7 @@ namespace App\Infrastructure\Clinical\Http;
 use App\Application\Clinical\GetClinicalHistoryDTO;
 use App\Application\Clinical\GetClinicalHistoryUseCase;
 use App\Domain\Clinical\Entities\ClinicalHistory;
+use App\Domain\Clinical\Repositories\ClinicalHistoryRepositoryInterface;
 use App\Infrastructure\Shared\Helpers\ResponseHelper;
 use App\Infrastructure\Shared\Errors\GlobalExceptionHandler;
 use App\Domain\Shared\Exceptions\DomainException;
@@ -24,7 +25,8 @@ use App\Domain\Shared\Exceptions\DomainException;
 final class GetClinicalHistoryController
 {
     public function __construct(
-        private GetClinicalHistoryUseCase $useCase
+        private GetClinicalHistoryUseCase $useCase,
+        private ?ClinicalHistoryRepositoryInterface $clinicalHistoryRepo = null
     ) {}
 
     /**
@@ -166,24 +168,50 @@ final class GetClinicalHistoryController
             return;
         }
 
-        // Reutilizamos el DTO por ID - necesitamos buscar por appointment_id
-        // El use case GetClinicalHistoryUseCase solo soporta búsqueda por ID de historia
-        // Aquí haremos la búsqueda directa usando el repositorio desde el controlador
-        // o extendemos el use case. Por simplicidad, usamos el repo inyectado indirectamente.
+        try {
+            if ($this->clinicalHistoryRepo === null) {
+                throw new \RuntimeException('Repositorio clínico no inyectado.');
+            }
 
-        // Nota: Este controlador requiere acceso al repositorio. Como el use case
-        // no expone findByAppointmentId, podríamos:
-        // 1. Inyectar el repositorio directamente
-        // 2. Extender el use case
-        // 3. Usar el método findByAppointmentId del repositorio
-        // Por ahora, emitimos 501 para indicar que se requiere extender el use case
+            $history = $this->clinicalHistoryRepo->findByAppointmentId($appointmentId);
 
-        GlobalExceptionHandler::emitRfc7807Response(
-            httpStatus: 501,
-            type: 'https://carolinamoraestetica.com/errors/not-implemented',
-            title: 'No implementado',
-            detail: 'Búsqueda por appointment_id requiere extender GetClinicalHistoryUseCase o inyectar repositorio.',
-            instance: '/api/v1/clinical/history/appointment/' . $appointmentId
-        );
+            if ($history === null) {
+                ResponseHelper::json(
+                    statusCode: 200,
+                    success: true,
+                    message: 'La cita aún no tiene historia clínica registrada.',
+                    data: null
+                );
+                return;
+            }
+
+            ResponseHelper::json(
+                statusCode: 200,
+                success: true,
+                message: 'Historia clínica obtenida exitosamente.',
+                data: [
+                    'clinical_history_id' => $history->getClinicalHistoryId(),
+                    'appointment_id' => $history->getAppointmentId(),
+                    'anamnesis' => $history->getAnamnesis(),
+                    'hallazgos' => $history->getHallazgos(),
+                    'diagnostico' => $history->getDiagnostico(),
+                    'plan_tratamiento' => $history->getPlanTratamiento(),
+                    'tratamiento_plan' => $history->getPlanTratamiento(),
+                    'evolucion' => $history->getEvolucion(),
+                    'observaciones_evolucion' => $history->getEvolucion(),
+                    'fotos_antes_despues' => $history->getFotosAntesDespues(),
+                    'created_at' => $history->getCreatedAt()->format('c'),
+                    'updated_at' => $history->getUpdatedAt()->format('c'),
+                ]
+            );
+        } catch (\Throwable $e) {
+            GlobalExceptionHandler::emitRfc7807Response(
+                httpStatus: 500,
+                type: 'https://carolinamoraestetica.com/errors/internal-server-error',
+                title: 'Error interno',
+                detail: 'Ocurrió un error inesperado al obtener la historia clínica de la cita.',
+                instance: '/api/v1/clinical/history/appointment/' . $appointmentId
+            );
+        }
     }
 }

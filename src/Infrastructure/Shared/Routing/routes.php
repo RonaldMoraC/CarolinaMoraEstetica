@@ -44,12 +44,15 @@ use App\Infrastructure\Inventory\Http\AdminInventoryCatalogsController;
 use App\Infrastructure\Billing\Http\GetClientPaymentsController;
 use App\Infrastructure\Billing\Http\GenerateInvoiceController;
 use App\Infrastructure\Billing\Http\GetInvoiceByAppointmentController;
+use App\Infrastructure\Billing\Http\GetInvoicesController;
+use App\Infrastructure\Booking\Http\AppointmentConsultationController;
 use App\Infrastructure\Loyalty\Http\GetLoyaltyStatusController;
 use App\Infrastructure\Loyalty\Http\AdminLoyaltyController;
 use App\Infrastructure\Media\Http\AdminMediaController;
 use App\Infrastructure\Catalog\Http\PublicProductsController;
 use App\Infrastructure\Clinical\Http\CaptureClinicalHistoryController;
 use App\Infrastructure\Clinical\Http\GetClinicalHistoryController;
+use App\Infrastructure\Clinical\Http\PatientClinicalController;
 use App\Infrastructure\Shared\Errors\GlobalExceptionHandler;
 
 /** @var Router $router */
@@ -175,30 +178,44 @@ $router->group('/api/v1/booking', function(Router $r) {
     // Reprogramación autónoma de cita (cliente o staff)
     $r->patch('/appointments/{id}/reschedule', [RescheduleAppointmentController::class, 'handle']);
     $r->put('/appointments/{id}/reschedule', [RescheduleAppointmentController::class, 'handle']);
-    // Rutas para operaciones de estado de citas (check-in, complete, cancel, noshow)
+    // Rutas para operaciones de estado de citas (check-in, start, complete, cancel, noshow)
     $r->patch('/appointments/{id}/check-in', [OperationsController::class, 'checkIn']);
+    $r->patch('/appointments/{id}/start', [OperationsController::class, 'start']);
     $r->patch('/appointments/{id}/complete', [OperationsController::class, 'complete']);
     $r->patch('/appointments/{id}/cancel', [OperationsController::class, 'cancel']);
     $r->patch('/appointments/{id}/noshow', [OperationsController::class, 'noShow']);
-    // Rutas para agregar servicios y productos durante la cita (IN_PROGRESS)
+    // Rutas para agregar/modificar/eliminar servicios, productos y ficha completa durante la consulta
+    $r->get('/appointments/{id}/consultation', [AppointmentConsultationController::class, 'getConsultation']);
     $r->post('/appointments/{id}/services', [AddServiceDuringAppointmentController::class, 'add']);
+    $r->patch('/appointments/{id}/services/{appointmentServiceId}', [AppointmentConsultationController::class, 'modifyBookedService']);
     $r->post('/appointments/{id}/products', [AddProductDuringAppointmentController::class, 'add']);
+    $r->delete('/appointments/{id}/products/{appointmentProductId}', [AppointmentConsultationController::class, 'removeProduct']);
+    $r->delete('/appointments/{id}/services-extra/{serviceExtraId}', [AppointmentConsultationController::class, 'removeExtraService']);
     // Rutas para gestionar estado de servicios extra (PENDING → IN_PROGRESS → COMPLETED/CANCELLED)
     $r->patch('/appointments/{appointmentId}/services/{serviceExtraId}/state', [CompleteServiceExtraController::class, 'changeState']);
 }, [AuthMiddleware::class]);
 
-// Rutas Protegidas para Historial Clínico
+// Rutas Protegidas para Historial Clínico y Directorio de Pacientes
 $router->group('/api/v1/clinical', function(Router $r) {
     $r->post('/history', [CaptureClinicalHistoryController::class, 'create']);
     $r->put('/history/{id}', [CaptureClinicalHistoryController::class, 'update']);
     $r->get('/history/{id}', [GetClinicalHistoryController::class, 'getById']);
     $r->get('/history/appointment/{id}', [GetClinicalHistoryController::class, 'getByAppointmentId']);
+    $r->get('/patients', [PatientClinicalController::class, 'list']);
+    $r->get('/patients/{id}', [PatientClinicalController::class, 'show']);
+    $r->put('/patients/{id}', [PatientClinicalController::class, 'update']);
 }, [AuthMiddleware::class]);
 
-// Rutas Protegidas para Facturación
+// Rutas Protegidas para Facturación, Caja POS e IVA Configurable
 $router->group('/api/v1/billing', function(Router $r) {
+    $r->get('/invoices', [GetInvoicesController::class, 'index']);
     $r->post('/invoices/from-appointment', [GenerateInvoiceController::class, 'generate']);
+    $r->post('/invoices/direct', [GetInvoicesController::class, 'createDirect']);
+    $r->post('/invoices/{id}/pay', [GetInvoicesController::class, 'pay']);
+    $r->get('/invoices/{id}/receipt', [GetInvoicesController::class, 'getReceipt']);
     $r->get('/invoices/by-appointment/{appointmentId}', [GetInvoiceByAppointmentController::class, 'getByAppointmentId']);
+    $r->get('/tax-settings', [GetInvoicesController::class, 'getTaxSettings']);
+    $r->put('/tax-settings', [GetInvoicesController::class, 'updateTaxSettings']);
 }, [AuthMiddleware::class]);
 
 // Rutas Protegidas para Administración (/admin/*)
@@ -207,6 +224,7 @@ $router->group('/api/v1/admin', function(Router $r) {
     $r->get('/analytics', [AdminAnalyticsController::class, 'handle']);
     $r->get('/users', [UserController::class, 'handle']);
     $r->post('/users', [UserController::class, 'handle']);
+    $r->post('/reports/generate', [GenerateReportController::class, 'handle']);
 }, [AuthMiddleware::class]);
 
 // Rutas Protegidas para Notificaciones Web PWA (F-07)

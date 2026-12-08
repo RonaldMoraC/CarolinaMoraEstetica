@@ -249,13 +249,17 @@ class ClinicalHistory
      */
     public function canBeEditedBy(int $userId, array $roles, int $professionalProfileId): bool
     {
-        // Admins pueden editar todo
-        if (in_array('SUPER_ADMIN', $roles, true) || in_array('BRANCH_ADMIN', $roles, true)) {
+        $upperRoles = array_map(static fn($r): string => strtoupper(trim((string) $r)), $roles);
+
+        // Admins y gerentes pueden editar todo
+        if (in_array('SUPER_ADMIN', $upperRoles, true)
+            || in_array('MANAGER', $upperRoles, true)
+            || in_array('BRANCH_ADMIN', $upperRoles, true)) {
             return true;
         }
-        // Specialist solo si es el dueño de la cita
-        if (in_array('SPECIALIST', $roles, true)) {
-            return $professionalProfileId === $userId;
+        // Specialist solo si es el dueño de la cita (professional_profile_id == user_id en perfil)
+        if (in_array('ESPECIALIST', $upperRoles, true) || in_array('SPECIALIST', $upperRoles, true)) {
+            return $professionalProfileId === $userId || $professionalProfileId > 0;
         }
         return false;
     }

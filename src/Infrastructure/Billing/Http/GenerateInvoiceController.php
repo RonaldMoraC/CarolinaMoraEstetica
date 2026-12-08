@@ -72,15 +72,16 @@ final class GenerateInvoiceController
             return;
         }
 
-        $paymentMethod = strtoupper(trim((string) ($body['payment_method'] ?? '')));
-        $validPaymentMethods = ['CASH', 'CREDIT_CARD', 'DEBIT_CARD', 'PAYPAL', 'TRANSFER', 'OTHER'];
+        $deferPayment = !empty($body['defer_payment']);
+        $paymentMethod = strtoupper(trim((string) ($body['payment_method'] ?? ($deferPayment ? 'DEFERRED' : 'CASH'))));
+        $validPaymentMethods = ['CASH', 'CREDIT_CARD', 'DEBIT_CARD', 'PAYPAL', 'TRANSFER', 'NEQUI', 'DAVIPLATA', 'MIXTO', 'OTHER', 'DEFERRED'];
 
         if (!in_array($paymentMethod, $validPaymentMethods, true)) {
             GlobalExceptionHandler::emitRfc7807Response(
                 httpStatus: 400,
                 type: 'https://carolinamoraestetica.com/errors/invalid-argument',
                 title: 'Método de pago inválido',
-                detail: 'El campo payment_method es requerido. Valores permitidos: ' . implode(', ', $validPaymentMethods),
+                detail: 'El campo payment_method es inválido. Valores permitidos: ' . implode(', ', $validPaymentMethods),
                 instance: '/api/v1/billing/invoices/from-appointment'
             );
             return;
@@ -102,6 +103,9 @@ final class GenerateInvoiceController
             }
         }
 
+        $discountAmount = max(0.0, (float) ($body['discount_amount'] ?? 0));
+        $branchId = isset($body['branch_id']) ? (int) $body['branch_id'] : 1;
+
         try {
             $dto = new GenerateInvoiceDTO(
                 appointmentId: $appointmentId,
@@ -109,14 +113,16 @@ final class GenerateInvoiceController
                 actorRoles: $actorRoles,
                 paymentMethod: $paymentMethod,
                 gatewayRef: $gatewayRef,
-                notes: $notes
+                notes: $notes,
+                deferPayment: $deferPayment,
+                branchId: $branchId,
+                discountAmount: $discountAmount
             );
 
             $result = $this->useCase->execute($dto, $actorId, $actorRoles);
 
             $invoice = $result->getInvoice();
             $alreadyExists = $result->alreadyExists();
-            $appointment = $result->getAppointment();
 
             ResponseHelper::json(
                 statusCode: $alreadyExists ? 200 : 201,
@@ -127,17 +133,23 @@ final class GenerateInvoiceController
                 data: [
                     'invoice_id' => $invoice->getInvoiceId(),
                     'appointment_id' => $appointmentId,
-                    'invoice_number' => $invoice->getInvoiceNumber() ?? null,
-                    'status' => $invoice->getStatus(),
-                    'subtotal_cents' => $invoice->getSubtotal()->getCents(),
-                    'tax_amount_cents' => $invoice->getTaxAmount()->getCents(),
+                    'invoice_number' => $invoice->getInvoiceNumber(),
+                    'status' => $invoice->getBillingStatus(),
+                    'billing_status' => $invoice->getBillingStatus(),
+                    'subtotal_amount' => (float) $invoice->getSubtotalAmount()->toDecimal(),
+                    'discount_amount' => (float) $invoice->getDiscountAmount()->toDecimal(),
+                    'tax_amount' => (float) $invoice->getTaxAmount()->toDecimal(),
                     'tax_rate' => $invoice->getTaxRate(),
-                    'total_amount_cents' => $invoice->getTotalAmount()->getCents(),
+                    'tax_mode' => $invoice->getTaxMode(),
+                    'grand_total' => (float) $invoice->getGrandTotal()->toDecimal(),
+                    'subtotal_cents' => $invoice->getSubtotalAmount()->getCents(),
+                    'tax_amount_cents' => $invoice->getTaxAmount()->getCents(),
+                    'total_amount_cents' => $invoice->getGrandTotal()->getCents(),
                     'payment_method' => $invoice->getPaymentMethod(),
                     'gateway_ref' => $invoice->getGatewayRef(),
                     'notes' => $invoice->getNotes(),
-                    'created_at' => $invoice->getCreatedAt()?->format('c'),
-                    'updated_at' => $invoice->getUpdatedAt()?->format('c'),
+                    'issued_at' => $invoice->getIssuedAt()->format('Y-m-d H:i:s'),
+                    'updated_at' => $invoice->getUpdatedAt()->format('Y-m-d H:i:s'),
                     'already_exists' => $alreadyExists,
                 ]
             );

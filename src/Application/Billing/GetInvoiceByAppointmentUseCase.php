@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace App\Application\Billing;
 
-use App\Domain\Booking\Entities\Appointment;
+use App\Domain\Billing\Repositories\InvoiceItemRepositoryInterface;
 use App\Domain\Billing\Repositories\InvoiceRepositoryInterface;
 use App\Domain\Shared\Exceptions\DomainException;
 
@@ -16,7 +16,8 @@ use App\Domain\Shared\Exceptions\DomainException;
 class GetInvoiceByAppointmentUseCase
 {
     public function __construct(
-        private InvoiceRepositoryInterface $invoiceRepository
+        private InvoiceRepositoryInterface $invoiceRepository,
+        private ?InvoiceItemRepositoryInterface $itemRepository = null
     ) {}
 
     /**

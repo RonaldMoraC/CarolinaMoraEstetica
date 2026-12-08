@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace App\Infrastructure\Dashboard\Persistence;
 
 use App\Domain\Dashboard\Repositories\DashboardMetricsRepositoryInterface;
+use DateTimeImmutable;
+use DateTimeZone;
 use PDO;
 
 /**
@@ -16,6 +18,11 @@ final class PdoDashboardMetricsRepository implements DashboardMetricsRepositoryI
 {
     public function __construct(private PDO $pdo) {}
 
+    private function formatDateTime(DateTimeImmutable $date): string
+    {
+        return $date->format('Y-m-d H:i:s');
+    }
+
     // â¬â¬ KPIs requeridos por GetDashboardMetricsUseCase â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬â¬
 
     /**
@@ -24,11 +31,10 @@ final class PdoDashboardMetricsRepository implements DashboardMetricsRepositoryI
      */
     public function getMonthRevenue(string $month): float
     {
-        $sql = "SELECT COALESCE(SUM(a.final_price), 0.00)
-                FROM appointment a
-                JOIN appointment_status st ON a.status_id = st.status_id
-                WHERE DATE_FORMAT(a.scheduled_timestamp, '%Y-%m') = :month
-                  AND st.status_code IN ('COMPLETED', 'IN_PROGRESS', 'CONFIRMED', 'PENDING')";
+        $sql = "SELECT COALESCE(SUM(i.grand_total), 0.00)
+                FROM invoice i
+                WHERE DATE_FORMAT(i.issued_at, '%Y-%m') = :month
+                  AND i.billing_status = 'PAID'";
         $stmt = $this->pdo->prepare($sql);
         $stmt->bindValue(':month', $month, PDO::PARAM_STR);
         $stmt->execute();
@@ -41,11 +47,10 @@ final class PdoDashboardMetricsRepository implements DashboardMetricsRepositoryI
      */
     public function getPreviousMonthRevenue(string $prevMonth): float
     {
-        $sql = "SELECT COALESCE(SUM(a.final_price), 0.00)
-                FROM appointment a
-                JOIN appointment_status st ON a.status_id = st.status_id
-                WHERE DATE_FORMAT(a.scheduled_timestamp, '%Y-%m') = :prev_month
-                  AND st.status_code IN ('COMPLETED', 'IN_PROGRESS', 'CONFIRMED', 'PENDING')";
+        $sql = "SELECT COALESCE(SUM(i.grand_total), 0.00)
+                FROM invoice i
+                WHERE DATE_FORMAT(i.issued_at, '%Y-%m') = :prev_month
+                  AND i.billing_status = 'PAID'";
         $stmt = $this->pdo->prepare($sql);
         $stmt->bindValue(':prev_month', $prevMonth, PDO::PARAM_STR);
         $stmt->execute();
@@ -288,5 +293,252 @@ final class PdoDashboardMetricsRepository implements DashboardMetricsRepositoryI
         };
 
         return $date->format('Y-m-d H:i:s');
+    }
+
+    // Métodos para reportes personalizados con rangos de fechas
+
+    /**
+     * Obtiene KPIs principales en un rango de fechas personalizado.
+     */
+    public function getMetricsByRange(DateTimeImmutable $startDate, DateTimeImmutable $endDate, ?int $branchId = null, ?int $professionalId = null): array
+    {
+        $sql = "SELECT
+                    COALESCE(SUM(a.final_price), 0) as revenue,
+                    COUNT(a.appointment_id) as total_appointments,
+                    COUNT(DISTINCT a.client_profile_id) as unique_clients,
+                    SUM(CASE WHEN st.status_code = 'COMPLETED' THEN 1 ELSE 0 END) as completed_appointments,
+                    SUM(CASE WHEN st.status_code = 'NOSHOW' THEN 1 ELSE 0 END) as noshow_count,
+                    SUM(CASE WHEN st.status_code = 'CANCELLED' THEN 1 ELSE 0 END) as cancelled_count
+                FROM appointment a
+                JOIN appointment_status st ON a.status_id = st.status_id
+                WHERE a.scheduled_timestamp BETWEEN :startDate AND :endDate";
+
+        $params = [
+            ':startDate' => $this->formatDateTime($startDate),
+            ':endDate' => $this->formatDateTime($endDate),
+        ];
+
+        if ($branchId !== null) {
+            $sql .= " AND a.branch_id = :branchId";
+            $params[':branchId'] = $branchId;
+        }
+
+        if ($professionalId !== null) {
+            $sql .= " AND a.professional_profile_id = :professionalId";
+            $params[':professionalId'] = $professionalId;
+        }
+
+        $stmt = $this->pdo->prepare($sql);
+        foreach ($params as $key => $value) {
+            $stmt->bindValue($key, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+        $stmt->execute();
+
+        return $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+    }
+
+    /**
+     * Obtiene rendimiento por profesional en un rango de fechas.
+     */
+    public function getProfessionalPerformanceByRange(DateTimeImmutable $startDate, DateTimeImmutable $endDate, ?int $branchId = null): array
+    {
+        $sql = "SELECT
+                    pp.professional_profile_id,
+                    u.first_name,
+                    u.last_name,
+                    CONCAT(u.first_name, ' ', u.last_name) as nombre,
+                    COUNT(a.appointment_id) as citas,
+                    COALESCE(SUM(a.final_price), 0) as ingreso,
+                    COALESCE(AVG(sr.score), 0) as rating
+                FROM professional_profile pp
+                JOIN user u ON pp.professional_profile_id = u.user_id
+                LEFT JOIN appointment a ON pp.professional_profile_id = a.professional_profile_id
+                    AND a.scheduled_timestamp BETWEEN :startDate AND :endDate
+                LEFT JOIN appointment_status st ON a.status_id = st.status_id
+                    AND st.status_code = 'COMPLETED'
+                LEFT JOIN service_rating sr ON sr.appointment_id = a.appointment_id";
+
+        $params = [
+            ':startDate' => $this->formatDateTime($startDate),
+            ':endDate' => $this->formatDateTime($endDate),
+        ];
+
+        if ($branchId !== null) {
+            $sql .= " AND a.branch_id = :branchId";
+            $params[':branchId'] = $branchId;
+        }
+
+        $sql .= " GROUP BY pp.professional_profile_id, u.first_name, u.last_name
+                  ORDER BY ingreso DESC";
+
+        $stmt = $this->pdo->prepare($sql);
+        foreach ($params as $key => $value) {
+            $stmt->bindValue($key, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+        $stmt->execute();
+
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Obtiene los servicios más demandados en un rango de fechas.
+     */
+    public function getTopServicesByRange(DateTimeImmutable $startDate, DateTimeImmutable $endDate, ?int $branchId = null, int $limit = 20): array
+    {
+        $sql = "SELECT
+                    s.name,
+                    COUNT(a.appointment_id) as total_uses,
+                    COALESCE(SUM(a.final_price), 0) as revenue
+                FROM appointment a
+                JOIN appointment_status st ON a.status_id = st.status_id
+                JOIN service s ON a.service_id = s.service_id
+                WHERE a.scheduled_timestamp BETWEEN :startDate AND :endDate
+                  AND st.status_code = 'COMPLETED'";
+
+        $params = [
+            ':startDate' => $this->formatDateTime($startDate),
+            ':endDate' => $this->formatDateTime($endDate),
+            ':limit' => $limit,
+        ];
+
+        if ($branchId !== null) {
+            $sql .= " AND a.branch_id = :branchId";
+            $params[':branchId'] = $branchId;
+        }
+
+        $sql .= " GROUP BY s.service_id, s.name
+                  ORDER BY total_uses DESC
+                  LIMIT :limit";
+
+        $stmt = $this->pdo->prepare($sql);
+        foreach ($params as $key => $value) {
+            $stmt->bindValue($key, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+        $stmt->execute();
+
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Obtiene métricas de retención de clientes en un rango de fechas.
+     */
+    public function getClientRetentionMetrics(DateTimeImmutable $startDate, DateTimeImmutable $endDate, ?int $branchId = null): array
+    {
+        $startStr = $this->formatDateTime($startDate);
+        $endStr = $this->formatDateTime($endDate);
+
+        // Clientes totales en el periodo
+        $totalClientsSql = "SELECT COUNT(DISTINCT a.client_profile_id) as total
+                            FROM appointment a
+                            WHERE a.scheduled_timestamp BETWEEN :startDate AND :endDate";
+
+        $params = [':startDate' => $startStr, ':endDate' => $endStr];
+        if ($branchId !== null) {
+            $totalClientsSql .= " AND a.branch_id = :branchId";
+            $params[':branchId'] = $branchId;
+        }
+
+        $stmt = $this->pdo->prepare($totalClientsSql);
+        foreach ($params as $key => $value) {
+            $stmt->bindValue($key, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+        $stmt->execute();
+        $totalClients = (int) ($stmt->fetchColumn() ?? 0);
+
+        // Clientes recurrentes (2+ citas en el periodo)
+        $recurringSql = "SELECT COUNT(*) as count
+                         FROM (
+                             SELECT a.client_profile_id, COUNT(a.appointment_id) as cnt
+                             FROM appointment a
+                             WHERE a.scheduled_timestamp BETWEEN :startDate AND :endDate";
+        $recurringParams = [':startDate' => $startStr, ':endDate' => $endStr];
+        if ($branchId !== null) {
+            $recurringSql .= " AND a.branch_id = :branchId";
+            $recurringParams[':branchId'] = $branchId;
+        }
+        $recurringSql .= " GROUP BY a.client_profile_id
+                           HAVING COUNT(a.appointment_id) >= 2
+                         ) as sub";
+
+        $stmt = $this->pdo->prepare($recurringSql);
+        foreach ($recurringParams as $key => $value) {
+            $stmt->bindValue($key, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+        $stmt->execute();
+        $recurringClients = (int) ($stmt->fetchColumn() ?? 0);
+
+        // Clientes nuevos (primera cita en el periodo)
+        $newClientsSql = "SELECT COUNT(*) as count
+                          FROM (
+                              SELECT a.client_profile_id
+                              FROM appointment a
+                              WHERE a.scheduled_timestamp BETWEEN :startDate AND :endDate";
+        $newParams = [':startDate' => $startStr, ':endDate' => $endStr];
+        if ($branchId !== null) {
+            $newClientsSql .= " AND a.branch_id = :branchId";
+            $newParams[':branchId'] = $branchId;
+        }
+        $newClientsSql .= " GROUP BY a.client_profile_id
+                            HAVING MIN(a.scheduled_timestamp) >= :startDate
+                          ) as sub";
+
+        $stmt = $this->pdo->prepare($newClientsSql);
+        foreach ($newParams as $key => $value) {
+            $stmt->bindValue($key, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+        $stmt->execute();
+        $newClients = (int) ($stmt->fetchColumn() ?? 0);
+
+        $retentionRate = $totalClients > 0 ? ($recurringClients / $totalClients) : 0;
+
+        return [
+            'total_clients' => $totalClients,
+            'recurring_clients' => $recurringClients,
+            'new_clients' => $newClients,
+            'retention_rate' => $retentionRate,
+        ];
+    }
+
+    /**
+     * Obtiene pagos por método en un rango de fechas.
+     */
+    public function findPaymentsByMethodRange(DateTimeImmutable $startDate, DateTimeImmutable $endDate, ?int $branchId = null): array
+    {
+        $sql = "SELECT
+                    pm.method_code as method,
+                    SUM(ip.amount_paid) as total,
+                    COUNT(ip.payment_id) as count
+                FROM invoice_payment ip
+                JOIN invoice i ON ip.invoice_id = i.invoice_id
+                JOIN appointment a ON i.appointment_id = a.appointment_id
+                JOIN payment_method pm ON ip.method_id = pm.method_id
+                WHERE a.scheduled_timestamp BETWEEN :startDate AND :endDate";
+
+        $params = [
+            ':startDate' => $this->formatDateTime($startDate),
+            ':endDate' => $this->formatDateTime($endDate),
+        ];
+
+        if ($branchId !== null) {
+            $sql .= " AND a.branch_id = :branchId";
+            $params[':branchId'] = $branchId;
+        }
+
+        $sql .= " GROUP BY pm.method_id, pm.method_code
+                  ORDER BY total DESC";
+
+        $stmt = $this->pdo->prepare($sql);
+        foreach ($params as $key => $value) {
+            $stmt->bindValue($key, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+        $stmt->execute();
+
+        $methods = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $grandTotal = array_sum(array_column($methods, 'total'));
+
+        return array_map(function ($m) use ($grandTotal) {
+            $m['percentage'] = $grandTotal > 0 ? round(($m['total'] / $grandTotal) * 100) : 0;
+            return $m;
+        }, $methods);
     }
 }

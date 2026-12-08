@@ -54,12 +54,14 @@ final class AuthenticateUserUseCase
         }
 
         // 4. Generar Claims para el JWT (Skill 6 del documento 06_Seguridad_JWT_RBAC)
+        $roleCode = strtoupper(trim((string) $user->getRole()->getName()));
         $claims = [
             'user_id' => $user->getUserId(),
             'email'   => $user->getEmail()?->getValue(), // Puede ser null si el usuario no tiene email
             'phone'   => $user->getAuthPhone(),
             'status'  => $user->getAccountStatus(),
-            'role'    => (string) $user->getRole()->getName()
+            'role'    => $roleCode,
+            'roles'   => [$roleCode],
         ];
 
         // El TTL se gestiona internamente en el Infrastructure/JwtTokenManager

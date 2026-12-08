@@ -96,6 +96,11 @@ class InvoiceItem
         return $this->invoiceId;
     }
 
+    public function setInvoiceId(int $invoiceId): void
+    {
+        $this->invoiceId = $invoiceId;
+    }
+
     public function getItemType(): string
     {
         return $this->itemType;

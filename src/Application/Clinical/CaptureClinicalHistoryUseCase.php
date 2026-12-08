@@ -41,11 +41,11 @@ class CaptureClinicalHistoryUseCase
         // Verificar si ya existe historia clínica para esta cita
         $existingHistory = $this->clinicalHistoryRepository->findByAppointmentId($dto->appointmentId);
 
-        // Obtener la cita para validar estado
+        // Obtener la cita para validar estado (permite CHECKED_IN, IN_PROGRESS o COMPLETED para edición clínica)
         $appointment = $this->appointmentRepository->findById($dto->appointmentId);
-        if ($appointment !== null && $appointment->getStatusCode() !== 'IN_PROGRESS') {
+        if ($appointment !== null && !in_array($appointment->getStatusCode(), ['CHECKED_IN', 'IN_PROGRESS', 'COMPLETED'], true)) {
             throw new \App\Domain\Shared\Exceptions\DomainException(
-                'La cita debe estar en estado IN_PROGRESS',
+                'La cita debe estar En Recepción, En Atención o Completada para diligenciar historia clínica.',
                 'CaptureClinicalHistoryUseCase'
             );
         }

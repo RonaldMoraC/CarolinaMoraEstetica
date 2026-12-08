@@ -100,9 +100,9 @@ final class CaptureClinicalHistoryController
 
         $anamnesis = $sanitize($body['anamnesis'] ?? null);
         $hallazgos = $sanitize($body['hallazgos'] ?? null);
-        $diagnostico = $sanitize($body['diagnostico'] ?? null);
-        $planTratamiento = $sanitize($body['plan_tratamiento'] ?? $body['planTratamiento'] ?? null);
-        $evolucion = $sanitize($body['evolucion'] ?? null);
+        $diagnostico = $sanitize($body['diagnostico'] ?? $hallazgos);
+        $planTratamiento = $sanitize($body['tratamiento_plan'] ?? $body['plan_tratamiento'] ?? $body['planTratamiento'] ?? null);
+        $evolucion = $sanitize($body['observaciones_evolucion'] ?? $body['evolucion'] ?? null);
 
         // Fotos antes/después: array de objetos {media_id, tipo, descripcion, fecha}
         $fotosAntesDespues = $body['fotos_antes_despues'] ?? $body['fotosAntesDespues'] ?? [];
@@ -146,8 +146,8 @@ final class CaptureClinicalHistoryController
 
             $result = $this->useCase->execute($dto, $actorId, $actorRoles, $professionalProfileId);
 
-            $history = $result->getClinicalHistory();
-            $created = $result->isCreated();
+            $history = $result->entity;
+            $created = $result->newlyCreated;
 
             ResponseHelper::json(
                 statusCode: $created ? 201 : 200,
@@ -160,10 +160,12 @@ final class CaptureClinicalHistoryController
                     'hallazgos' => $history->getHallazgos(),
                     'diagnostico' => $history->getDiagnostico(),
                     'plan_tratamiento' => $history->getPlanTratamiento(),
+                    'tratamiento_plan' => $history->getPlanTratamiento(),
                     'evolucion' => $history->getEvolucion(),
+                    'observaciones_evolucion' => $history->getEvolucion(),
                     'fotos_antes_despues' => $history->getFotosAntesDespues(),
-                    'created_at' => $history->getCreatedAt()?->format('c'),
-                    'updated_at' => $history->getUpdatedAt()?->format('c'),
+                    'created_at' => $history->getCreatedAt()->format('c'),
+                    'updated_at' => $history->getUpdatedAt()->format('c'),
                     'created' => $created,
                 ]
             );

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Billing\Repositories;
 
 use App\Domain\Billing\Entities\Invoice;
+use DateTimeImmutable;
 
 interface InvoiceRepositoryInterface
 {
@@ -72,5 +73,19 @@ interface InvoiceRepositoryInterface
         int $methodId,
         float $amount,
         ?string $gatewayRef
+    ): array;
+
+    /**
+     * Obtiene los pagos agrupados por método de pago en un rango de fechas.
+     *
+     * @param DateTimeImmutable $startDate Fecha de inicio del rango
+     * @param DateTimeImmutable $endDate   Fecha de fin del rango
+     * @param int|null          $branchId  ID de sucursal opcional
+     * @return array<int, array{method: string, total: float, count: int, percentage: int}>
+     */
+    public function findPaymentsByMethodRange(
+        DateTimeImmutable $startDate,
+        DateTimeImmutable $endDate,
+        ?int $branchId = null
     ): array;
 }

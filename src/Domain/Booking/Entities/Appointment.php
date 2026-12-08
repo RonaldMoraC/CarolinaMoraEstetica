@@ -40,7 +40,7 @@ class Appointment
      */
     private array $services = [];
 
-    private const CANCELABLE_STATUS_CODES = ['PENDING', 'CONFIRMED'];
+    private const CANCELABLE_STATUS_CODES = ['PENDING', 'CONFIRMED', 'CHECKED_IN'];
 
     public function __construct(
         int $clientProfileId,

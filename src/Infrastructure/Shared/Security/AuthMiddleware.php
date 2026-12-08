@@ -13,11 +13,11 @@ use App\Infrastructure\Shared\Errors\GlobalExceptionHandler;
 final class AuthMiddleware
 {
     /**
-     * Constantes de Roles (Fase 6.1)
+     * Constantes de Roles (Fase 6.1 — alineadas con tabla `role` y aliases legacy)
      */
-    public const CLINICAL_ROLES = ['SUPER_ADMIN', 'BRANCH_ADMIN', 'SPECIALIST'];
-    public const IN_PROGRESS_MODIFY_ROLES = ['SUPER_ADMIN', 'BRANCH_ADMIN', 'SPECIALIST'];
-    public const BILLING_ROLES = ['SUPER_ADMIN', 'BRANCH_ADMIN', 'RECEPTIONIST'];
+    public const CLINICAL_ROLES = ['SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'BRANCH_ADMIN', 'SPECIALIST'];
+    public const IN_PROGRESS_MODIFY_ROLES = ['SUPER_ADMIN', 'MANAGER', 'ESPECIALIST', 'RECEPTIONIST', 'BRANCH_ADMIN', 'SPECIALIST'];
+    public const BILLING_ROLES = ['SUPER_ADMIN', 'MANAGER', 'RECEPTIONIST', 'ESPECIALIST', 'BRANCH_ADMIN'];
 
     private JwtTokenManager $jwtTokenManager;
 
@@ -101,6 +101,34 @@ final class AuthMiddleware
             $claims = $this->jwtTokenManager->validate($token);
         } catch (\Exception $e) {
             $this->abort('La sesión ha expirado o el token de acceso es inválido.');
+        }
+
+        // Normalizar roles para que todos los controladores reciban tanto 'role' (string) como 'roles' (array)
+        $roleRaw = $claims['role'] ?? $claims['role_code'] ?? ($claims['roles'][0] ?? 'CLIENT');
+        if (is_array($roleRaw)) {
+            $roleRaw = $roleRaw['name'] ?? $roleRaw['id'] ?? $roleRaw[0] ?? 'CLIENT';
+        }
+        $normalizedRole = strtoupper(trim((string) $roleRaw));
+        $roles = $claims['roles'] ?? [$normalizedRole];
+        if (!is_array($roles) || empty($roles)) {
+            $roles = [$normalizedRole];
+        } else {
+            $roles = array_values(array_unique(array_map(
+                static fn($r): string => strtoupper(trim((string) $r)),
+                $roles
+            )));
+        }
+        if (!in_array($normalizedRole, $roles, true) && $normalizedRole !== '') {
+            $roles[] = $normalizedRole;
+        }
+
+        $claims['role'] = $normalizedRole;
+        $claims['roles'] = $roles;
+
+        // professional_profile_id es 1:1 con user_id para personal clínico/directivo
+        if (!isset($claims['professional_profile_id']) && isset($claims['user_id'])
+            && array_intersect($roles, self::CLINICAL_ROLES) !== []) {
+            $claims['professional_profile_id'] = (int) $claims['user_id'];
         }
 
         // Inyectar claims en los parámetros para que el controlador los use si es necesario

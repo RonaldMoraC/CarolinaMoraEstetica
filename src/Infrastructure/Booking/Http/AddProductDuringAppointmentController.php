@@ -98,9 +98,11 @@ final class AddProductDuringAppointmentController
             }
         }
 
-        // Precio acordado opcional (en centavos para precisión)
+        // Precio acordado opcional (pesos o centavos)
         $agreedPrice = null;
-        if (isset($body['agreed_price_cents'])) {
+        if (isset($body['agreed_price']) && $body['agreed_price'] !== '') {
+            $agreedPrice = \App\Domain\Shared\ValueObjects\Money::fromDecimal((float) $body['agreed_price']);
+        } elseif (isset($body['agreed_price_cents'])) {
             $agreedPrice = \App\Domain\Shared\ValueObjects\Money::fromCents((int) $body['agreed_price_cents']);
         }
 

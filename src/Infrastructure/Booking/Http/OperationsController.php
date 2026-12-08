@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Infrastructure\Booking\Http;
 
 use App\Application\Booking\Operation\ExecuteCheckInUseCase;
+use App\Application\Booking\Operation\StartAppointmentUseCase;
 use App\Application\Booking\Operation\CompleteServiceUseCase;
 use App\Application\Booking\Operation\MarkNoShowUseCase;
 use App\Application\Booking\CancelBooking\CancelAppointmentUseCase;
@@ -34,17 +35,20 @@ final class OperationsController
     private CompleteServiceUseCase $completeUseCase;
     private CancelAppointmentUseCase $cancelUseCase;
     private MarkNoShowUseCase $noShowUseCase;
+    private ?StartAppointmentUseCase $startUseCase;
 
     public function __construct(
         ExecuteCheckInUseCase $checkInUseCase,
         CompleteServiceUseCase $completeUseCase,
         CancelAppointmentUseCase $cancelUseCase,
-        MarkNoShowUseCase $noShowUseCase
+        MarkNoShowUseCase $noShowUseCase,
+        ?StartAppointmentUseCase $startUseCase = null
     ) {
         $this->checkInUseCase = $checkInUseCase;
         $this->completeUseCase = $completeUseCase;
         $this->cancelUseCase = $cancelUseCase;
         $this->noShowUseCase = $noShowUseCase;
+        $this->startUseCase = $startUseCase;
     }
 
     /**
@@ -55,6 +59,16 @@ final class OperationsController
     public function checkIn(array $params = []): void
     {
         $this->executeStateTransition($params, 'check-in');
+    }
+
+    /**
+     * PATCH /api/v1/booking/appointments/{id}/start
+     *
+     * @param array<string, mixed> $params Contiene 'id' de la ruta y 'auth_user' del middleware
+     */
+    public function start(array $params = []): void
+    {
+        $this->executeStateTransition($params, 'start');
     }
 
     /**
@@ -133,6 +147,7 @@ final class OperationsController
         // Razones por defecto según acción
         $defaultReasons = [
             'check-in' => 'Check-in realizado por recepción.',
+            'start'    => 'Atención iniciada en cabina.',
             'complete' => 'Servicio finalizado por profesional.',
             'cancel'   => 'Cancelación por recepción.',
             'noshow'   => 'Cliente no se presentó en la sucursal.',
@@ -145,16 +160,25 @@ final class OperationsController
             switch ($action) {
                 case 'check-in':
                     $success = $this->checkInUseCase->execute($appointmentId, $actorId);
-                    $message = 'Cliente registrado en recepción. Atención iniciada.';
+                    $message = 'Cliente registrado en recepción (En espera de atención).';
+                    break;
+
+                case 'start':
+                    if ($this->startUseCase === null) {
+                        throw new \RuntimeException('StartAppointmentUseCase no configurado.');
+                    }
+                    $success = $this->startUseCase->execute($appointmentId, $actorId);
+                    $message = 'Atención iniciada en cabina.';
                     break;
 
                 case 'complete':
                     $success = $this->completeUseCase->execute($appointmentId, $actorId);
-                    $message = 'Servicio finalizado. Proceder al cobro en caja.';
+                    $message = 'Servicio finalizado. Listo para facturación y cobro.';
                     break;
 
                 case 'cancel':
-                    $dto = new CancelAppointmentDTO($appointmentId, $actorId, $authUser['role'] ?? 'ADMIN', $reason !== '' ? $reason : $defaultReasons['cancel']);
+                    $actorRole = strtoupper((string) ($authUser['role'] ?? ($authUser['roles'][0] ?? 'SUPER_ADMIN')));
+                    $dto = new CancelAppointmentDTO($appointmentId, $actorId, $actorRole, $reason !== '' ? $reason : $defaultReasons['cancel']);
                     $result = $this->cancelUseCase->execute($dto);
                     $success = (bool) $result;
                     $message = 'Cita cancelada exitosamente.';
@@ -217,6 +241,7 @@ final class OperationsController
                 instance: '/api/v1/booking/appointments/' . $appointmentId
             );
         } catch (\Throwable $e) {
+            error_log('[OperationsController] Error en ' . $action . ' cita #' . $appointmentId . ': ' . $e->getMessage());
             GlobalExceptionHandler::emitRfc7807Response(
                 httpStatus: 500,
                 type: 'https://carolinamoraestetica.com/errors/internal-server-error',

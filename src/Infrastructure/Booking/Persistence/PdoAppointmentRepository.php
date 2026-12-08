@@ -7,6 +7,7 @@ use App\Domain\Booking\Entities\Appointment;
 use App\Domain\Booking\Repositories\AppointmentStatusRepositoryInterface;
 use App\Infrastructure\Shared\Errors\Exceptions\ConflictException;
 use App\Domain\Shared\Exceptions\DomainException;
+use DateTimeImmutable;
 use PDO;
 use PDOException;
 
@@ -55,6 +56,45 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface
                 $servicesData[] = [
                     'service_id' => $svc['service_id'],
                     'service_order' => $svc['service_order'],
+                    'base_price' => (float) $svc['base_price'],
+                    'duration_minutes' => (int) $svc['duration_minutes'],
+                    'cleanup_margin_minutes' => (int) $svc['cleanup_margin_minutes'],
+                ];
+            }
+            $appointment->setServices($servicesData);
+        }
+
+        return $appointment;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function findByIdForUpdate(int $appointmentId): ?Appointment
+    {
+        $sql = "SELECT a.*, ast.status_code, ast.label AS status_label, ast.color_hex, ast.blocks_schedule, ast.is_final_state
+                FROM appointment a
+                JOIN appointment_status ast ON ast.status_id = a.status_id
+                WHERE a.appointment_id = :id
+                LIMIT 1
+                FOR UPDATE";
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->bindValue(':id', $appointmentId, PDO::PARAM_INT);
+        $stmt->execute();
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if ($row === false) {
+            return null;
+        }
+
+        $appointment = $this->hydrate($row);
+        $services = $this->findServicesByAppointmentId($appointmentId);
+        if (!empty($services)) {
+            $servicesData = [];
+            foreach ($services as $svc) {
+                $servicesData[] = [
+                    'service_id' => (int) $svc['service_id'],
+                    'service_order' => (int) $svc['service_order'],
                     'base_price' => (float) $svc['base_price'],
                     'duration_minutes' => (int) $svc['duration_minutes'],
                     'cleanup_margin_minutes' => (int) $svc['cleanup_margin_minutes'],
@@ -211,8 +251,8 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface
             $this->pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
             $this->pdo->beginTransaction();
 
-            // Obtener estado actual con bloqueo pesimista
-            $checkSql = "SELECT a.status_id, a.appointment_status, ast.status_code
+            // Obtener estado actual con bloqueo pesimista (Skill 2)
+            $checkSql = "SELECT a.status_id, ast.status_code
                          FROM appointment a
                          JOIN appointment_status ast ON ast.status_id = a.status_id
                          WHERE a.appointment_id = :id FOR UPDATE";
@@ -245,10 +285,13 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface
             }
             $newStatusId = $newStatus->getStatusId();
 
+            $nowStr = (new DateTimeImmutable('now', new \DateTimeZone('America/Bogota')))->format('Y-m-d H:i:s');
+
             // Actualizar estado en appointment
-            $updateSql = "UPDATE appointment SET status_id = :statusId, updated_at = NOW() WHERE appointment_id = :id";
+            $updateSql = "UPDATE appointment SET status_id = :statusId, updated_at = :updatedAt WHERE appointment_id = :id";
             $updateStmt = $this->pdo->prepare($updateSql);
             $updateStmt->bindValue(':statusId', $newStatusId, PDO::PARAM_INT);
+            $updateStmt->bindValue(':updatedAt', $nowStr, PDO::PARAM_STR);
             $updateStmt->bindValue(':id', $appointmentId, PDO::PARAM_INT);
             $updateStmt->execute();
 
@@ -286,6 +329,14 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface
     public function checkIn(int $appointmentId, int $actorId): bool
     {
         return $this->updateStatus($appointmentId, 'CHECKED_IN', $actorId, 'Check-in realizado por recepción.');
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function startAttention(int $appointmentId, int $actorId): bool
+    {
+        return $this->updateStatus($appointmentId, 'IN_PROGRESS', $actorId, 'Atención iniciada en cabina.');
     }
 
     /**
@@ -479,8 +530,8 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface
                     b.branch_name
                 FROM appointment a
                 JOIN appointment_status ast ON ast.status_id = a.status_id
-                JOIN service s ON s.service_id = a.service_id
-                JOIN service_category sc ON sc.category_id = s.category_id
+                LEFT JOIN service s ON s.service_id = a.service_id
+                LEFT JOIN service_category sc ON sc.category_id = s.category_id
                 JOIN user u_cli ON u_cli.user_id = a.client_profile_id
                 JOIN professional_profile pprof ON pprof.professional_profile_id = a.professional_profile_id
                 JOIN user u_prof ON u_prof.user_id = pprof.professional_profile_id
@@ -625,6 +676,88 @@ final class PdoAppointmentRepository implements AppointmentRepositoryInterface
             }
         }
         return $cache;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function findByDateRangeAndFilters(
+        DateTimeImmutable $startDate,
+        DateTimeImmutable $endDate,
+        ?int $branchId = null,
+        ?int $professionalId = null,
+        ?string $status = null
+    ): array {
+        $sql = "SELECT
+                    a.appointment_id,
+                    a.client_profile_id,
+                    a.professional_profile_id,
+                    a.service_id,
+                    a.branch_id,
+                    a.scheduled_timestamp,
+                    a.estimated_end_timestamp,
+                    a.status_id,
+                    ast.status_code,
+                    ast.label AS status_label,
+                    ast.color_hex,
+                    ast.blocks_schedule,
+                    ast.is_final_state,
+                    a.total_price,
+                    a.final_price,
+                    a.notes,
+                    s.name AS service_name,
+                    s.duration_minutes,
+                    sc.name AS service_category,
+                    u_cli.first_name AS client_first_name,
+                    u_cli.last_name AS client_last_name,
+                    u_cli.auth_phone AS client_phone,
+                    u_prof.first_name AS professional_first_name,
+                    u_prof.last_name AS professional_last_name,
+                    b.branch_name
+                FROM appointment a
+                JOIN appointment_status ast ON ast.status_id = a.status_id
+                LEFT JOIN service s ON s.service_id = a.service_id
+                LEFT JOIN service_category sc ON sc.category_id = s.category_id
+                JOIN user u_cli ON u_cli.user_id = a.client_profile_id
+                JOIN professional_profile pprof ON pprof.professional_profile_id = a.professional_profile_id
+                JOIN user u_prof ON u_prof.user_id = pprof.professional_profile_id
+                JOIN branch b ON b.branch_id = a.branch_id
+                WHERE a.scheduled_timestamp BETWEEN :startDate AND :endDate";
+
+        $params = [
+            ':startDate' => $startDate->format('Y-m-d H:i:s'),
+            ':endDate' => $endDate->format('Y-m-d H:i:s'),
+        ];
+
+        if ($branchId !== null) {
+            $sql .= " AND a.branch_id = :branchId";
+            $params[':branchId'] = $branchId;
+        }
+
+        if ($professionalId !== null) {
+            $sql .= " AND a.professional_profile_id = :professionalId";
+            $params[':professionalId'] = $professionalId;
+        }
+
+        if ($status !== null) {
+            $sql .= " AND ast.status_code = :status";
+            $params[':status'] = $status;
+        }
+
+        $sql .= " ORDER BY a.scheduled_timestamp ASC";
+
+        $stmt = $this->pdo->prepare($sql);
+        foreach ($params as $key => $value) {
+            $stmt->bindValue($key, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+        $stmt->execute();
+
+        $appointments = [];
+        while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            $appointment = $this->hydrate($row);
+            $appointments[] = $appointment;
+        }
+        return $appointments;
     }
 
     private function hydrateToArray(array $row): array

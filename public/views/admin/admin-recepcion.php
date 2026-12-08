@@ -1,2663 +1,2355 @@
 <?php
-declare(strict_types=1);
-
 /**
- * Control de Recepción - Panel Administrativo
+ * Módulo Unificado: Agenda y Recepción + Workspace Clínico de Atención
  * Estética Carolina Mora - CarolinaMoraEstetica
- *
- * Monitoreo y transición de estados de citas del día (Check-in, En Curso, Completado).
- * Consume: /api/v1/booking/appointments/{id}/check-in
- *          /api/v1/booking/appointments/{id}/complete
- *          /api/v1/booking/appointments/{id}/services (agregar servicio durante cita)
- *          /api/v1/booking/appointments/{id}/products (agregar producto durante cita)
- *          /api/v1/booking/appointments/{appointmentId}/services/{serviceExtraId}/state (servicios extra)
- *          /api/v1/billing/invoices/from-appointment (generar factura)
- *          /api/v1/clinical/history (capturar historial clínico)
  */
 
-define('ADMIN_LAYOUT_LOADED', true);
-
-$pageTitle = 'Control de Recepción';
-$pageSubtitle = 'Monitoreo y actualización del estado de las citas del día de hoy.';
+$defaultAgendaView = $defaultAgendaView ?? 'day';
+$pageTitle = 'Agenda y Recepción';
+$pageSubtitle = 'Control de citas, check-in, historia clínica en cabina, servicios, productos y facturación.';
 $activeModule = 'recepcion';
-
-$extraCSS = <<<CSS
-/* ============================================================
-   FASE 5: Mobile First - Variables y Estilos Base
-   ============================================================ */
-:root {
-    /* Espaciado Mobile First */
-    --space-xs: 4px;
-    --space-sm: 8px;
-    --space-md: 16px;
-    --space-lg: 24px;
-    --space-xl: 32px;
-
-    /* Touch targets */
-    --touch-target: 44px;
-    --touch-target-lg: 48px;
-
-    /* Colores semánticos para IN_PROGRESS */
-    --in-progress: #d4a373;
-    --in-progress-light: #fef3e2;
-    --in-progress-border: #d4a373;
-
-    /* Modales fullscreen mobile */
-    --modal-max-width: 95vw;
-    --modal-max-height: 95vh;
-
-    /* Animaciones */
-    --transition-fast: 150ms ease;
-    --transition-normal: 250ms ease;
-}
-
-/* Botones de flujo - Touch targets mínimos 44px */
-.btn-flujo {
-    padding: 10px 16px;
-    font-size: 0.875rem;
-    font-weight: var(--font-weight-bold);
-    border-radius: var(--radius-md);
-    border: 1px solid transparent;
-    cursor: pointer;
-    transition: all var(--transition-fast);
-    font-family: var(--font-primary);
-    min-height: var(--touch-target);
-    touch-action: manipulation;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    white-space: nowrap;
-}
-.btn-flujo:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-}
-.btn-flujo--llego {
-    background-color: var(--color-primary-light);
-    color: var(--color-accent);
-    border-color: var(--color-accent);
-}
-.btn-flujo--llego:hover:not(:disabled) { background-color: var(--color-accent); color: white; }
-.btn-flujo--atencion {
-    background-color: var(--color-warning-light);
-    color: #d4a373;
-    border-color: #d4a373;
-}
-.btn-flujo--atencion:hover:not(:disabled) { background-color: #d4a373; color: white; }
-.btn-flujo--completado {
-    background-color: var(--color-success-light);
-    color: var(--color-success);
-    border-color: var(--color-success);
-}
-.btn-flujo--completado:hover:not(:disabled) { background-color: var(--color-success); color: white; }
-.btn-flujo--cancelar {
-    background-color: var(--color-danger-light);
-    color: var(--color-danger);
-    border-color: var(--color-danger);
-}
-.btn-flujo--cancelar:hover:not(:disabled) { background-color: var(--color-danger); color: white; }
-.btn-flujo--historial {
-    background-color: var(--color-purple-light, #f3e8ff);
-    color: var(--color-purple, #6f42c1);
-    border-color: var(--color-purple, #6f42c1);
-}
-.btn-flujo--historial:hover:not(:disabled) { background-color: var(--color-purple, #6f42c1); color: white; }
-.btn-flujo--factura {
-    background-color: var(--color-purple-light, #f3e8ff);
-    color: var(--color-purple, #9333ea);
-    border-color: var(--color-purple, #9333ea);
-}
-.btn-flujo--factura:hover:not(:disabled) { background-color: var(--color-purple, #9333ea); color: white; }
-.btn-flujo--servicios {
-    background-color: var(--color-teal-light, #ccfbf1);
-    color: var(--color-teal, #14b8a6);
-    border-color: var(--color-teal, #14b8a6);
-}
-.btn-flujo--servicios:hover:not(:disabled) { background-color: var(--color-teal, #14b8a6); color: white; }
-.btn-flujo--productos {
-    background-color: var(--color-indigo-light, #e0e7ff);
-    color: var(--color-indigo, #6366f1);
-    border-color: var(--color-indigo, #6366f1);
-}
-.btn-flujo--productos:hover:not(:disabled) { background-color: var(--color-indigo, #6366f1); color: white; }
-
-/* Mobile-first responsive table */
-@media (max-width: 768px) {
-    .recepcion-table {
-        display: none;
-    }
-    .recepcion-cards {
-        display: block;
-    }
-    .recepcion-card {
-        background: var(--bg-card, #fff);
-        border: 1px solid var(--border-color, #e2e8f0);
-        border-radius: var(--radius-lg);
-        padding: var(--space-md);
-        margin-bottom: var(--space-md);
-        box-shadow: var(--shadow-sm);
-        transition: border-color var(--transition-fast);
-    }
-    .recepcion-card--in-progress {
-        border-left: 4px solid var(--in-progress);
-    }
-    .recepcion-card__header {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        margin-bottom: var(--space-md);
-        flex-wrap: wrap;
-        gap: var(--space-xs);
-    }
-    .recepcion-card__time {
-        font-size: 1.125rem;
-        font-weight: 700;
-        color: var(--text-color);
-    }
-    .recepcion-card__status {
-        align-self: flex-start;
-    }
-    .recepcion-card__body {
-        display: grid;
-        grid-template-columns: repeat(2, 1fr);
-        gap: var(--space-sm);
-        margin-bottom: var(--space-lg);
-        font-size: 0.875rem;
-    }
-    .recepcion-card__field {
-        display: flex;
-        flex-direction: column;
-    }
-    .recepcion-card__label {
-        font-size: 0.625rem;
-        text-transform: uppercase;
-        color: var(--text-muted);
-        letter-spacing: 0.5px;
-    }
-    .recepcion-card__value {
-        font-weight: 500;
-    }
-    .recepcion-card__actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: var(--space-sm);
-    }
-    .recepcion-card__actions .btn-flujo {
-        flex: 1;
-        min-width: 130px;
-        text-align: center;
-    }
-}
-
-@media (min-width: 769px) {
-    .recepcion-cards {
-        display: none;
-    }
-    .recepcion-table {
-        display: block;
-    }
-    .recepcion-table tbody tr--in-progress {
-        border-left: 4px solid var(--in-progress);
-    }
-}
-
-/* Pull to refresh indicator */
-.pull-to-refresh {
-    height: 60px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--text-muted);
-    font-size: 0.85rem;
-    transition: opacity 0.3s, height 0.3s;
-}
-.pull-to-refresh.hidden {
-    opacity: 0;
-    pointer-events: none;
-    height: 0;
-}
-.pull-to-refresh.pulling {
-    opacity: 1;
-}
-.pull-to-refresh.refreshing {
-    opacity: 1;
-}
-
-/* Online/offline indicator */
-.connectivity-indicator {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    border-radius: var(--radius-full);
-    font-size: 0.7rem;
-    font-weight: 600;
-    text-transform: uppercase;
-}
-.connectivity-indicator--online {
-    background: var(--color-success-light);
-    color: var(--color-success);
-}
-.connectivity-indicator--offline {
-    background: var(--color-danger-light);
-    color: var(--color-danger);
-}
-
-/* Live indicator */
-.live-indicator {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    border-radius: var(--radius-full);
-    font-size: 0.7rem;
-    font-weight: 600;
-    background: var(--in-progress-light);
-    color: var(--in-progress);
-    animation: pulse 2s infinite;
-}
-@keyframes pulse {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.6; }
-}
-
-/* En Atención counter badge */
-.en-atencion-badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 24px;
-    height: 24px;
-    padding: 0 8px;
-    background: var(--in-progress);
-    color: white;
-    border-radius: var(--radius-full);
-    font-size: 0.7rem;
-    font-weight: 700;
-    animation: pulse 2s infinite;
-}
-
-/* ============================================================
-   MODALES - Mobile First Fullscreen
-   ============================================================ */
-.modal {
-    position: fixed;
-    inset: 0;
-    z-index: 1050;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: var(--space-md);
-    overflow-y: auto;
-}
-.modal__backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.5);
-    backdrop-filter: blur(2px);
-}
-.modal__content {
-    position: relative;
-    background: var(--bg-card, #fff);
-    border-radius: var(--radius-xl);
-    max-width: var(--modal-max-width);
-    width: 100%;
-    max-height: var(--modal-max-height);
-    display: flex;
-    flex-direction: column;
-    box-shadow: var(--shadow-xl);
-    animation: modalIn 0.2s ease;
-}
-@keyframes modalIn {
-    from { opacity: 0; transform: scale(0.95) translateY(10px); }
-    to { opacity: 1; transform: scale(1) translateY(0); }
-}
-
-/* Tamaños de modal */
-.modal--sm .modal__content { max-width: 400px; }
-.modal--md .modal__content { max-width: 600px; }
-.modal--lg .modal__content { max-width: 900px; }
-.modal--fullscreen-mobile .modal__content {
-    max-width: 100vw;
-    max-height: 100vh;
-    border-radius: 0;
-    height: 100%;
-}
-
-/* Estado visible del modal */
-.modal-overlay--visible {
-    display: flex !important;
-}
-.modal-overlay--visible .modal__content {
-    animation: modalIn 0.2s ease;
-}
-.modal:not(.modal-overlay--visible) {
-    display: none;
-}
-.modal__header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: var(--space-md) var(--space-lg);
-    border-bottom: 1px solid var(--border-color);
-    flex-shrink: 0;
-}
-.modal__header h3 {
-    margin: 0;
-    font-size: 1.125rem;
-    font-weight: 600;
-}
-.modal__close {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--touch-target);
-    height: var(--touch-target);
-    border: none;
-    background: transparent;
-    color: var(--text-muted);
-    font-size: 1.5rem;
-    line-height: 1;
-    cursor: pointer;
-    border-radius: var(--radius-md);
-    transition: background var(--transition-fast), color var(--transition-fast);
-}
-.modal__close:hover { background: var(--bg-tertiary); color: var(--text-color); }
-.modal__body {
-    padding: var(--space-lg);
-    overflow-y: auto;
-    flex: 1;
-}
-.modal__footer {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--space-sm);
-    padding: var(--space-md) var(--space-lg);
-    border-top: 1px solid var(--border-color);
-    flex-shrink: 0;
-}
-
-/* Focus trap visible focus */
-.modal__content *:focus-visible {
-    outline: 2px solid var(--color-primary);
-    outline-offset: 2px;
-}
-
-/* ============================================================
-   FORMULARIOS - Mobile Optimized
-   ============================================================ */
-.form-group { margin-bottom: var(--space-md); }
-.form-label {
-    display: block;
-    margin-bottom: var(--space-xs);
-    font-weight: 500;
-    font-size: 0.875rem;
-    color: var(--text-color);
-}
-.form-control {
-    width: 100%;
-    padding: 12px 14px;
-    font-size: 1rem; /* 16px minimum para evitar zoom en iOS */
-    font-family: var(--font-primary);
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius-md);
-    background: var(--bg-input, #fff);
-    color: var(--text-color);
-    transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
-    min-height: var(--touch-target);
-}
-.form-control:focus {
-    outline: none;
-    border-color: var(--color-primary);
-    box-shadow: 0 0 0 3px var(--color-primary-light);
-}
-.form-control[readonly] { background: var(--bg-tertiary); }
-textarea.form-control { min-height: 100px; resize: vertical; }
-.form-hint {
-    display: block;
-    margin-top: var(--space-xs);
-    font-size: 0.75rem;
-    color: var(--text-muted);
-}
-
-/* ============================================================
-   GALERÍA DE MEDIOS CLÍNICOS
-   ============================================================ */
-.media-gallery {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
-    gap: var(--space-sm);
-    margin-bottom: var(--space-md);
-}
-.media-gallery-item {
-    position: relative;
-    aspect-ratio: 1;
-    border-radius: var(--radius-md);
-    overflow: hidden;
-    border: 1px solid var(--border-color);
-    background: var(--bg-tertiary);
-}
-.media-gallery-item img,
-.media-gallery-item video {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-}
-.media-gallery-badge {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    padding: 2px 4px;
-    font-size: 0.625rem;
-    font-weight: 700;
-    text-align: center;
-    color: white;
-    background: linear-gradient(transparent, rgba(0,0,0,0.8));
-}
-.media-gallery-badge--antes { background: linear-gradient(transparent, rgba(25, 135, 84, 0.9)); }
-.media-gallery-badge--despues { background: linear-gradient(transparent, rgba(13, 110, 253, 0.9)); }
-.media-gallery-remove {
-    position: absolute;
-    top: 2px;
-    right: 2px;
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    background: rgba(220, 38, 38, 0.9);
-    color: white;
-    border: none;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 1rem;
-    line-height: 1;
-    opacity: 0;
-    transition: opacity var(--transition-fast);
-}
-.media-gallery-item:hover .media-gallery-remove,
-.media-gallery-item:focus-within .media-gallery-remove {
-    opacity: 1;
-}
-.media-upload-row {
-    display: flex;
-    gap: var(--space-sm);
-    align-items: center;
-    flex-wrap: wrap;
-}
-.media-upload-row input[type="file"] { display: none; }
-
-/* Lightbox */
-.lightbox {
-    position: fixed;
-    inset: 0;
-    z-index: 1100;
-    background: rgba(0, 0, 0, 0.95);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-direction: column;
-    padding: var(--space-lg);
-    animation: fadeIn 0.2s ease;
-}
-@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-.lightbox__content {
-    max-width: 95vw;
-    max-height: 85vh;
-    position: relative;
-}
-.lightbox__content img,
-.lightbox__content video {
-    max-width: 100%;
-    max-height: 85vh;
-    border-radius: var(--radius-md);
-    box-shadow: 0 0 40px rgba(0,0,0,0.5);
-}
-.lightbox__close {
-    position: absolute;
-    top: -50px;
-    right: 0;
-    width: 44px;
-    height: 44px;
-    border: none;
-    background: rgba(255,255,255,0.2);
-    color: white;
-    font-size: 1.5rem;
-    border-radius: 50%;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-.lightbox__nav {
-    position: absolute;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 48px;
-    height: 48px;
-    border: none;
-    background: rgba(255,255,255,0.2);
-    color: white;
-    font-size: 1.5rem;
-    border-radius: 50%;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-.lightbox__nav--prev { left: -60px; }
-.lightbox__nav--next { right: -60px; }
-.lightbox__counter {
-    position: absolute;
-    bottom: -40px;
-    left: 50%;
-    transform: translateX(-50%);
-    color: rgba(255,255,255,0.7);
-    font-size: 0.875rem;
-}
-
-/* ============================================================
-   BUSCADORES AUTOCOMPLETE (Servicios/Productos)
-   ============================================================ */
-.search-modal .modal__content { max-width: 100%; }
-.search-input-wrapper { position: relative; }
-.search-input {
-    width: 100%;
-    padding: 14px 16px;
-    font-size: 1rem;
-    border: 2px solid var(--border-color);
-    border-radius: var(--radius-lg);
-    background: var(--bg-input, #fff);
-    min-height: var(--touch-target-lg);
-}
-.search-input:focus { border-color: var(--color-primary); outline: none; box-shadow: 0 0 0 3px var(--color-primary-light); }
-.search-results {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    max-height: 50vh;
-    overflow-y: auto;
-}
-.search-result-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: var(--space-md) var(--space-lg);
-    border-bottom: 1px solid var(--border-color);
-    min-height: var(--touch-target-lg);
-    transition: background var(--transition-fast);
-}
-.search-result-item:last-child { border-bottom: none; }
-.search-result-item:active { background: var(--bg-tertiary); }
-.search-result-info { flex: 1; min-width: 0; }
-.search-result-name { font-weight: 500; font-size: 0.9375rem; }
-.search-result-meta { display: flex; gap: var(--space-md); margin-top: 2px; font-size: 0.75rem; color: var(--text-muted); }
-.search-result-price { font-weight: 600; color: var(--color-primary); }
-.search-result-stock { color: var(--color-success); font-weight: 500; }
-.search-result-stock--low { color: var(--color-warning); }
-.search-result-stock--none { color: var(--color-danger); }
-.search-empty { padding: var(--space-xl); text-align: center; color: var(--text-muted); }
-.search-loading { padding: var(--space-xl); text-align: center; color: var(--text-muted); }
-
-/* Confirm price modal */
-.confirm-price-form { display: flex; flex-direction: column; gap: var(--space-md); }
-.confirm-price-field { display: flex; flex-direction: column; gap: var(--space-xs); }
-.confirm-price-field label { font-weight: 500; font-size: 0.875rem; }
-.confirm-price-field input { padding: 12px 14px; font-size: 1rem; border: 1px solid var(--border-color); border-radius: var(--radius-md); min-height: var(--touch-target); }
-
-/* ============================================================
-   SELECTOR MÉTODO DE PAGO
-   ============================================================ */
-.payment-method-selector { display: flex; flex-direction: column; gap: var(--space-sm); }
-.payment-method-option {
-    display: flex;
-    align-items: center;
-    gap: var(--space-md);
-    padding: var(--space-md) var(--space-lg);
-    border: 2px solid var(--border-color);
-    border-radius: var(--radius-lg);
-    cursor: pointer;
-    transition: border-color var(--transition-fast), background var(--transition-fast);
-    min-height: var(--touch-target-lg);
-}
-.payment-method-option:hover { border-color: var(--color-primary); background: var(--color-primary-light); }
-.payment-method-option input { position: absolute; opacity: 0; pointer-events: none; }
-.payment-method-option:has(input:checked) {
-    border-color: var(--color-primary);
-    background: var(--color-primary-light);
-}
-.payment-method-icon {
-    width: 40px;
-    height: 40px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 1.25rem;
-    background: var(--bg-tertiary);
-    border-radius: var(--radius-md);
-    flex-shrink: 0;
-}
-.payment-method-info { flex: 1; }
-.payment-method-label { font-weight: 600; font-size: 0.9375rem; }
-.payment-method-desc { font-size: 0.75rem; color: var(--text-muted); }
-.payment-method-check {
-    width: 24px;
-    height: 24px;
-    border: 2px solid var(--border-color);
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--color-primary);
-    flex-shrink: 0;
-}
-.payment-method-option:has(input:checked) .payment-method-check {
-    background: var(--color-primary);
-    border-color: var(--color-primary);
-    color: white;
-}
-.payment-method-check::before { content: '✓'; font-size: 0.875rem; font-weight: bold; }
-.payment-method-mixto { border-color: var(--color-purple); }
-.payment-method-mixto:hover { background: var(--color-purple-light); border-color: var(--color-purple); }
-.payment-method-mixto:has(input:checked) { background: var(--color-purple-light); border-color: var(--color-purple); }
-.mixto-details { display: none; padding: var(--space-md); background: var(--bg-tertiary); border-radius: var(--radius-md); margin-top: var(--space-sm); }
-.payment-method-mixto:has(input:checked) .mixto-details { display: block; }
-.mixto-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); margin-bottom: var(--space-sm); }
-.mixto-row:last-child { margin-bottom: 0; }
-
-/* ============================================================
-   INDICADORES VISUALES IN_PROGRESS
-   ============================================================ */
-.badge--in-progress {
-    background: var(--in-progress-light);
-    color: var(--in-progress);
-    border-color: var(--in-progress-border);
-    animation: pulse 2s infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-    .badge--in-progress,
-    .live-indicator,
-    .en-atencion-badge { animation: none; }
-}
-
-/* ============================================================
-   ACCESIBILIDAD
-   ============================================================ */
-.sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
-}
-[role="dialog"] { outline: none; }
-[role="dialog"]:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
-.icon { display: inline-block; vertical-align: middle; }
-.icon[aria-hidden="true"] { speak: never; }
-
-/* Reducir animaciones si el usuario lo prefiere */
-@media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-        animation-duration: 0.01ms !important;
-        animation-iteration-count: 1 !important;
-        transition-duration: 0.01ms !important;
-    }
-}
-CSS;
 
 ob_start();
 ?>
 
-<!-- Indicadores rápidos del día -->
-<section class="metrics-grid" style="margin-bottom: 24px;">
-    <div class="card metric-card" style="border-left-color: var(--color-accent);">
-        <span class="metric-card__label">Citas Hoy</span>
-        <div class="metric-card__value" id="totalHoy">0</div>
+<style>
+.agenda-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+    background: #FFFFFF;
+    padding: 14px 18px;
+    border-radius: 14px;
+    border: 1px solid var(--color-border-light);
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+.agenda-tabs {
+    display: inline-flex;
+    background: #F1F5F9;
+    padding: 4px;
+    border-radius: 10px;
+    gap: 4px;
+}
+.agenda-tab {
+    border: none;
+    background: transparent;
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 0.875rem;
+    color: #475569;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+.agenda-tab--active {
+    background: #FFFFFF;
+    color: #0F172A;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
+}
+.agenda-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.new-appointment-form .form-input {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 48px;
+    padding: 11px 12px;
+    border: 1px solid #CBD5E1;
+    border-radius: 8px;
+    background: #FFFFFF;
+    color: #0F172A;
+    font: inherit;
+    font-size: 16px;
+    line-height: 1.4;
+}
+.new-appointment-form .form-input:focus,
+.new-appointment-form button:focus-visible,
+.new-appointment-form .new-srv-check:focus-visible {
+    outline: 2px solid #0EA5E9;
+    outline-offset: 2px;
+    border-color: #0EA5E9;
+}
+.new-appt-client-field {
+    margin-bottom: 14px;
+}
+.new-appt-field-label,
+.new-appt-section-label {
+    display: block;
+    margin-bottom: 6px;
+    color: #334155;
+    font-size: 0.88rem;
+    font-weight: 700;
+}
+.new-appt-search-status {
+    min-height: 20px;
+    margin: -1px 0 8px;
+    color: #64748B;
+    font-size: 0.78rem;
+    line-height: 1.4;
+}
+.new-appt-services {
+    min-width: 0;
+    margin: 0 0 14px;
+    padding: 0;
+    border: 0;
+}
+.new-appt-section-label span {
+    display: block;
+    margin-top: 2px;
+    color: #64748B;
+    font-size: 0.78rem;
+    font-weight: 400;
+}
+.new-appt-services-list {
+    max-height: 240px;
+    overflow-y: auto;
+    padding: 2px 4px 2px 2px;
+    border: 1px solid #E2E8F0;
+    border-radius: 10px;
+    background: #F8FAFC;
+    overscroll-behavior: contain;
+}
+.new-appt-service-option {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    min-height: 52px;
+    margin-bottom: 6px;
+    padding: 9px 10px;
+    border: 1px solid #E2E8F0;
+    border-radius: 8px;
+    background: #FFFFFF;
+    cursor: pointer;
+}
+.new-appt-service-option:last-child {
+    margin-bottom: 0;
+}
+.new-appt-service-option__info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+.new-appt-service-option__info input {
+    flex: 0 0 20px;
+    width: 20px;
+    height: 20px;
+    accent-color: #0F766E;
+}
+.new-appt-service-option__name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: #0F172A;
+    font-size: 0.88rem;
+    font-weight: 600;
+}
+.new-appt-service-option__duration {
+    display: block;
+    margin-top: 2px;
+    color: #64748B;
+    font-size: 0.76rem;
+    font-weight: 400;
+}
+.new-appt-service-option__price {
+    flex: 0 0 auto;
+    color: #0F766E;
+    font-size: 0.84rem;
+    white-space: nowrap;
+}
+.new-appt-summary {
+    margin-top: 8px;
+    padding: 12px;
+    border: 1px solid #BAE6FD;
+    border-radius: 9px;
+    background: #F0F9FF;
+    color: #0F172A;
+    font-size: 0.9rem;
+    font-weight: 700;
+}
+.new-appt-schedule-grid,
+.new-appt-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    margin-bottom: 14px;
+}
+.new-appt-actions {
+    margin-bottom: 0;
+}
+.new-appt-actions button {
+    width: 100%;
+    min-height: 48px;
+}
+.new-appt-client-heading {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+}
+.new-appt-client-heading label {
+    font-weight: 700;
+    font-size: 0.9rem;
+}
+.new-appt-client-heading .btn-xs {
+    min-height: 44px;
+    padding: 8px 12px;
+}
+.quick-client-box {
+    margin-bottom: 14px;
+    padding: 16px;
+    border: 1px solid #CBD5E1;
+    border-left: 4px solid #0891B2;
+    border-radius: 12px;
+    background: #F8FAFC;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+}
+.quick-client-box[hidden] {
+    display: none;
+}
+.quick-client-box__header {
+    margin-bottom: 14px;
+}
+.quick-client-box__title {
+    display: block;
+    color: #0F172A;
+    font-size: 1rem;
+    font-weight: 700;
+}
+.quick-client-box__description {
+    margin-top: 3px;
+    color: #64748B;
+    font-size: 0.82rem;
+    line-height: 1.45;
+}
+.quick-client-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+}
+.quick-client-field {
+    min-width: 0;
+}
+.quick-client-field label {
+    display: block;
+    margin-bottom: 6px;
+    color: #334155;
+    font-size: 0.82rem;
+    font-weight: 700;
+}
+.quick-client-box .form-input {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 48px;
+    padding: 11px 12px;
+    border: 1px solid #CBD5E1;
+    border-radius: 8px;
+    background: #FFFFFF;
+    color: #0F172A;
+    font: inherit;
+    font-size: 16px;
+    line-height: 1.4;
+}
+.quick-client-box .form-input:focus,
+.quick-client-box button:focus-visible,
+.new-appt-client-heading button:focus-visible {
+    outline: 2px solid #0EA5E9;
+    outline-offset: 2px;
+    border-color: #0EA5E9;
+}
+.quick-client-actions {
+    margin-top: 14px;
+}
+.quick-client-actions button {
+    width: 100%;
+    min-height: 48px;
+}
+.quick-client-feedback {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 0.86rem;
+    line-height: 1.45;
+}
+.quick-client-feedback[hidden] {
+    display: none;
+}
+.quick-client-feedback--error {
+    border: 1px solid #FECACA;
+    background: #FEF2F2;
+    color: #B91C1C;
+}
+@media (min-width: 560px) {
+    .quick-client-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .new-appt-schedule-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .new-appt-actions {
+        display: flex;
+        justify-content: flex-end;
+    }
+    .new-appt-actions button {
+        width: auto;
+    }
+}
+.kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+}
+.kpi-mini {
+    background: #FFFFFF;
+    border-radius: 12px;
+    padding: 14px 16px;
+    border: 1px solid var(--color-border-light);
+    border-left: 4px solid var(--kpi-color, #00D2D3);
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+}
+.kpi-mini__label {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #64748B;
+    font-weight: 700;
+    margin-bottom: 4px;
+}
+.kpi-mini__val {
+    font-size: 1.5rem;
+    font-weight: 800;
+    color: #0F172A;
+}
+
+/* Vista Día (Tabla + Móvil) */
+.agenda-day-card {
+    background: #FFFFFF;
+    border-radius: 14px;
+    border: 1px solid var(--color-border-light);
+    overflow: hidden;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+.agenda-day-header {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--color-border-light);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.action-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.btn-xs {
+    padding: 6px 10px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: all 0.15s ease;
+}
+.btn-xs:hover { filter: brightness(0.95); }
+.btn-xs--cyan { background: #E0F2FE; color: #0369A1; border-color: #BAE6FD; }
+.btn-xs--indigo { background: #EEF2FF; color: #4338CA; border-color: #C7D2FE; }
+.btn-xs--purple { background: #F3E8FF; color: #7E22CE; border-color: #E9D5FF; }
+.btn-xs--green { background: #DCFCE7; color: #15803D; border-color: #BBF7D0; }
+.btn-xs--amber { background: #FEF3C7; color: #B45309; border-color: #FDE68A; }
+.btn-xs--red { background: #FEE2E2; color: #B91C1C; border-color: #FECACA; }
+.btn-xs--slate { background: #F1F5F9; color: #334155; border-color: #CBD5E1; }
+
+/* Vista Calendario Semanal */
+.cal-layout {
+    display: grid;
+    grid-template-columns: 1fr 330px;
+    gap: 16px;
+    align-items: start;
+}
+@media (max-width: 1100px) {
+    .cal-layout { grid-template-columns: 1fr; }
+}
+.cal-grid-wrap {
+    background: #FFFFFF;
+    border-radius: 14px;
+    border: 1px solid var(--color-border-light);
+    overflow-x: auto;
+}
+.cal-table {
+    width: 100%;
+    min-width: 780px;
+    border-collapse: collapse;
+    table-layout: fixed;
+}
+.cal-table th {
+    background: #F8FAFC;
+    padding: 10px 6px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #334155;
+    border-bottom: 1px solid #E2E8F0;
+    border-right: 1px solid #E2E8F0;
+    text-align: center;
+}
+.cal-table th.cal-hour-col { width: 72px; }
+.cal-table td {
+    height: 46px;
+    border-bottom: 1px solid #F1F5F9;
+    border-right: 1px solid #F1F5F9;
+    vertical-align: top;
+    position: relative;
+    padding: 2px;
+}
+.cal-table td.cal-hour-cell {
+    font-size: 0.72rem;
+    color: #64748B;
+    text-align: center;
+    vertical-align: middle;
+    background: #FAFAFA;
+    font-weight: 600;
+}
+.cal-slot-btn {
+    width: 100%;
+    height: 100%;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    border-radius: 6px;
+}
+.cal-slot-btn:hover { background: rgba(0, 210, 211, 0.08); }
+.cal-event {
+    position: relative;
+    z-index: 2;
+    padding: 5px 7px;
+    border-radius: 8px;
+    font-size: 0.74rem;
+    line-height: 1.25;
+    cursor: pointer;
+    border-left: 4px solid #0EA5E9;
+    background: #E0F2FE;
+    color: #0C4A6E;
+    margin-bottom: 2px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    overflow: hidden;
+}
+.cal-event--CONFIRMED { background: #DCFCE7; border-left-color: #16A34A; color: #14532D; }
+.cal-event--CHECKED_IN { background: #E0F2FE; border-left-color: #0284C7; color: #0C4A6E; }
+.cal-event--IN_PROGRESS { background: #F3E8FF; border-left-color: #9333EA; color: #581C87; }
+.cal-event--COMPLETED { background: #F1F5F9; border-left-color: #475569; color: #334155; }
+.cal-event--CANCELLED, .cal-event--NOSHOW { background: #FEE2E2; border-left-color: #DC2626; color: #7F1D1D; opacity: 0.75; }
+
+.cal-detail-card {
+    background: #FFFFFF;
+    border-radius: 14px;
+    border: 1px solid var(--color-border-light);
+    padding: 18px;
+    position: sticky;
+    top: 16px;
+}
+
+/* Workspace de 4 Pestañas */
+.ws-header-banner {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    background: linear-gradient(135deg, #0F172A, #1E293B);
+    color: #FFFFFF;
+    padding: 14px 18px;
+    border-radius: 12px;
+    margin-bottom: 14px;
+}
+.ws-header-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 0.82rem;
+    opacity: 0.9;
+}
+.ws-header-total {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin-left: auto;
+    white-space: nowrap;
+}
+.ws-header-total__label {
+    font-size: 0.78rem;
+    font-weight: 700;
+    opacity: 0.85;
+    text-transform: uppercase;
+}
+.ws-header-total__value {
+    color: #38BDF8;
+    font-size: 1.3rem;
+    font-weight: 800;
+}
+.ws-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    border-bottom: 2px solid #E2E8F0;
+    margin-bottom: 16px;
+    padding-bottom: 8px;
+}
+.ws-tab-btn {
+    border: none;
+    background: #F1F5F9;
+    color: #475569;
+    min-height: 48px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+.ws-tab-btn--active {
+    background: #0F172A;
+    color: #FFFFFF;
+}
+.ws-panel { display: none; }
+.ws-panel--active { display: block; }
+.ws-panel .form-input {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 48px;
+    padding: 11px 12px;
+    border: 1px solid #CBD5E1;
+    border-radius: 8px;
+    background: #FFFFFF;
+    color: #0F172A;
+    font: inherit;
+    font-size: 16px;
+    line-height: 1.4;
+}
+.ws-panel .form-input:focus,
+.ws-photo-input:focus-visible {
+    outline: 2px solid #0EA5E9;
+    outline-offset: 2px;
+    border-color: #0EA5E9;
+}
+.ws-panel textarea.form-input {
+    min-height: 112px;
+    resize: vertical;
+}
+.ws-panel button {
+    min-height: 44px;
+}
+.ws-panel button:focus-visible,
+.ws-tab-btn:focus-visible {
+    outline: 2px solid #0EA5E9;
+    outline-offset: 2px;
+}
+.ws-box {
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 10px;
+    padding: 14px;
+    margin-bottom: 14px;
+}
+.ws-clinical-profile-grid,
+.ws-history-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    margin-bottom: 10px;
+}
+.ws-clinical-profile-actions,
+.ws-form-actions,
+.ws-photo-upload,
+.ws-add-service-form,
+.ws-add-product-form,
+.ws-billing-payment-form,
+.ws-billing-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    align-items: end;
+}
+.ws-clinical-profile-actions > div {
+    min-width: 0;
+}
+.ws-photo-heading {
+    margin-bottom: 10px;
+    line-height: 1.4;
+}
+.ws-form-actions > button,
+.ws-clinical-profile-actions > button,
+.ws-photo-upload > button,
+.ws-add-service-form > button,
+.ws-add-product-form > button,
+.ws-billing-actions > button {
+    width: 100%;
+}
+.ws-field-label {
+    display: block;
+    margin-bottom: 6px;
+    color: #334155;
+    font-size: 0.82rem;
+    font-weight: 700;
+}
+.ws-field-hint {
+    margin-top: 6px;
+    color: #64748B;
+    font-size: 0.78rem;
+    line-height: 1.4;
+}
+.ws-photo-input {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 52px;
+    padding: 8px;
+    border: 1px solid #CBD5E1;
+    border-radius: 8px;
+    background: #FFFFFF;
+    color: #334155;
+    font: inherit;
+    font-size: 16px;
+}
+.ws-photo-input::file-selector-button {
+    min-height: 36px;
+    margin-right: 10px;
+    padding: 6px 12px;
+    border: 0;
+    border-radius: 6px;
+    background: #E0F2FE;
+    color: #075985;
+    font: inherit;
+    font-weight: 700;
+}
+.ws-photo-input::-webkit-file-upload-button {
+    min-height: 36px;
+    margin-right: 10px;
+    padding: 6px 12px;
+    border: 0;
+    border-radius: 6px;
+    background: #E0F2FE;
+    color: #075985;
+    font: inherit;
+    font-weight: 700;
+}
+.ws-add-service-form,
+.ws-add-product-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 12px;
+}
+.ws-add-service-form__select,
+.ws-add-service-form__search,
+.ws-add-service-form > button,
+.ws-add-product-form__select,
+.ws-add-product-form > button {
+    grid-column: 1 / -1;
+}
+.ws-service-actions {
+    width: 100%;
+}
+.ws-service-actions > button {
+    flex: 1 1 0;
+}
+.ws-billing-summary,
+.ws-billing-payment-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+}
+.ws-billing-total {
+    text-align: left;
+}
+.ws-billing-actions {
+    margin-top: 12px;
+}
+.ws-billing-actions > button {
+    white-space: normal;
+}
+.ws-alert-allergies {
+    background: #FEF2F2;
+    border: 1px solid #FECACA;
+    border-left: 4px solid #DC2626;
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin-bottom: 14px;
+}
+.ws-media-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+    gap: 10px;
+    margin-top: 10px;
+}
+.ws-media-item {
+    position: relative;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid #CBD5E1;
+    background: #FFF;
+}
+.ws-media-item img {
+    width: 100%;
+    height: 90px;
+    object-fit: cover;
+    display: block;
+}
+.ws-list-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 10px;
+    margin-bottom: 8px;
+}
+.ws-service-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.ws-remove-button {
+    min-height: 40px;
+    padding: 8px 12px;
+    background: #FEF2F2;
+    border: 1px solid #FECACA;
+    color: #B91C1C;
+}
+.ws-add-service-form {
+    display: grid;
+    gap: 8px;
+    align-items: end;
+    margin-top: 10px;
+}
+.ws-services-feedback {
+    margin-top: 10px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    font-size: 0.84rem;
+}
+.ws-services-feedback[hidden] {
+    display: none;
+}
+.ws-services-feedback--success {
+    background: #ECFDF5;
+    border: 1px solid #A7F3D0;
+    color: #047857;
+}
+.ws-services-feedback--error {
+    background: #FEF2F2;
+    border: 1px solid #FECACA;
+    color: #B91C1C;
+}
+.ws-inline-feedback {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 0.86rem;
+    line-height: 1.45;
+}
+.ws-inline-feedback[hidden] {
+    display: none;
+}
+.ws-inline-feedback--success {
+    background: #ECFDF5;
+    border: 1px solid #A7F3D0;
+    color: #047857;
+}
+.ws-inline-feedback--error {
+    background: #FEF2F2;
+    border: 1px solid #FECACA;
+    color: #B91C1C;
+}
+.mobile-cards { display: none; padding: 12px; gap: 10px; }
+@media (max-width: 820px) {
+    .desktop-table-wrap { display: none; }
+    .mobile-cards { display: flex; flex-direction: column; }
+}
+@media (min-width: 720px) {
+    .ws-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    .ws-tab-btn {
+        min-height: 44px;
+        padding: 8px 14px;
+        font-size: 0.84rem;
+    }
+    .ws-clinical-profile-grid,
+    .ws-history-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .ws-clinical-profile-actions {
+        display: flex;
+        flex-direction: row;
+    }
+    .ws-clinical-profile-actions > div {
+        flex: 1 1 auto;
+    }
+    .ws-clinical-profile-actions .form-input {
+        width: 100%;
+    }
+    .ws-form-actions {
+        display: flex;
+        justify-content: flex-end;
+    }
+    .ws-form-actions > button,
+    .ws-clinical-profile-actions > button,
+    .ws-photo-upload > button,
+    .ws-add-service-form > button,
+    .ws-add-product-form > button,
+    .ws-billing-actions > button {
+        width: auto;
+    }
+    .ws-photo-upload {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .ws-add-service-form {
+        grid-template-columns: minmax(0, 2fr) minmax(120px, 1fr) minmax(140px, 1.5fr) auto;
+    }
+    .ws-add-service-form__select,
+    .ws-add-service-form > button,
+    .ws-add-product-form__select,
+    .ws-add-product-form > button {
+        grid-column: auto;
+    }
+    .ws-add-product-form {
+        grid-template-columns: minmax(0, 2fr) 80px 120px auto;
+    }
+    .ws-billing-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .ws-billing-payment-form {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .ws-billing-total {
+        text-align: right;
+    }
+    .ws-billing-actions {
+        display: flex;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+    }
+}
+@media (max-width: 480px) {
+    .ws-header-banner {
+        padding: 10px 12px;
+        gap: 8px;
+    }
+    .ws-header-meta {
+        flex-basis: 100%;
+        font-size: 0.76rem;
+    }
+    .ws-header-total {
+        width: 100%;
+        justify-content: space-between;
+        margin-left: 0;
+    }
+    .ws-panel .ws-box,
+    .ws-panel .ws-alert-allergies {
+        padding: 12px;
+    }
+}
+.m-cita-card {
+    border: 1px solid #E2E8F0;
+    border-radius: 12px;
+    padding: 14px;
+    background: #FFFFFF;
+}
+</style>
+
+<div class="agenda-toolbar">
+    <div class="agenda-tabs" role="tablist">
+        <button type="button" class="agenda-tab" id="tabDayView" data-view="day">Hoy / Recepción</button>
+        <button type="button" class="agenda-tab" id="tabWeekView" data-view="week">Calendario Semanal</button>
     </div>
-    <div class="card metric-card" style="border-left-color: #d4a373;">
-        <span class="metric-card__label">En Atención</span>
-        <div class="metric-card__value" id="enAtencion">0</div>
+
+    <div class="agenda-controls">
+        <select id="filterProfessional" class="form-input" style="min-width:190px;padding:7px 10px;">
+            <option value="">Todos los profesionales</option>
+        </select>
+
+        <button type="button" class="btn btn--secondary btn--sm" id="btnNavPrev">&larr; Anterior</button>
+        <button type="button" class="btn btn--secondary btn--sm" id="btnNavToday">Hoy</button>
+        <button type="button" class="btn btn--secondary btn--sm" id="btnNavNext">Siguiente &rarr;</button>
+
+        <input type="date" id="inputDayDate" class="form-input" style="width:155px;padding:6px 10px;">
+        <span id="weekRangeLabel" style="font-size:0.85rem;font-weight:600;color:#475569;display:none;"></span>
+
+        <button type="button" class="btn btn--primary" id="btnNewAppointment" style="font-weight:700;">
+            + Nueva Cita
+        </button>
     </div>
-    <div class="card metric-card" style="border-left-color: var(--color-success);">
-        <span class="metric-card__label">Completadas</span>
-        <div class="metric-card__value" id="completadas">0</div>
+</div>
+
+<!-- KPIs dinámicos -->
+<div class="kpi-strip">
+    <div class="kpi-mini" style="--kpi-color:#0EA5E9;">
+        <div class="kpi-mini__label">Citas en Vista</div>
+        <div class="kpi-mini__val" id="kpiTotal">0</div>
     </div>
-    <div class="card metric-card" style="border-left-color: var(--color-danger);">
-        <span class="metric-card__label">No Asistieron</span>
-        <div class="metric-card__value" id="noAsistieron">0</div>
+    <div class="kpi-mini" style="--kpi-color:#F59E0B;">
+        <div class="kpi-mini__label">En Recepción (Llegó)</div>
+        <div class="kpi-mini__val" id="kpiCheckedIn">0</div>
+    </div>
+    <div class="kpi-mini" style="--kpi-color:#9333EA;">
+        <div class="kpi-mini__label">En Atención</div>
+        <div class="kpi-mini__val" id="kpiInProgress">0</div>
+    </div>
+    <div class="kpi-mini" style="--kpi-color:#16A34A;">
+        <div class="kpi-mini__label">Completadas</div>
+        <div class="kpi-mini__val" id="kpiCompleted">0</div>
+    </div>
+    <div class="kpi-mini" style="--kpi-color:#0F172A;">
+        <div class="kpi-mini__label">Valor Estimado</div>
+        <div class="kpi-mini__val" id="kpiAmount">$0</div>
+    </div>
+</div>
+
+<!-- VISTA DÍA / RECEPCIÓN -->
+<section id="sectionDayView">
+    <div class="agenda-day-card">
+        <div class="agenda-day-header">
+            <div>
+                <strong id="dayTitleLabel" style="font-size:1rem;color:#0F172A;">Agenda del día</strong>
+                <span id="dayCountSubtitle" style="margin-left:8px;font-size:0.82rem;color:#64748B;"></span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+                <input type="text" id="inputSearchDay" class="form-input" placeholder="Buscar cliente o servicio..." style="width:220px;padding:6px 10px;">
+            </div>
+        </div>
+
+        <div class="desktop-table-wrap">
+            <table class="table" style="width:100%;">
+                <thead>
+                    <tr>
+                        <th>Hora</th>
+                        <th>Paciente / Cliente</th>
+                        <th>Servicios y Adicionales</th>
+                        <th>Especialista</th>
+                        <th>Total</th>
+                        <th>Estado</th>
+                        <th>Acciones Rápidas</th>
+                    </tr>
+                </thead>
+                <tbody id="dayTableBody">
+                    <tr><td colspan="7" style="text-align:center;padding:28px;color:#64748B;">Cargando citas...</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="mobile-cards" id="dayMobileCards"></div>
     </div>
 </section>
 
-<!-- Pull-to-refresh indicator -->
-<div class="pull-to-refresh hidden" id="pullToRefresh" aria-live="polite">
-    <span class="pull-icon" style="display:inline-block;transition:transform 0.3s;">↓</span>
-    <span class="pull-text">Soltar para actualizar</span>
-</div>
+<!-- VISTA CALENDARIO SEMANAL -->
+<section id="sectionWeekView" style="display:none;">
+    <div class="cal-layout">
+        <div class="cal-grid-wrap">
+            <table class="cal-table" id="calTable">
+                <thead id="calTableHead"></thead>
+                <tbody id="calTableBody"></tbody>
+            </table>
+        </div>
 
-<!-- Connectivity indicator & En Atención Badge -->
-<div style="position: relative; margin-bottom: 40px; min-height: 40px;">
-    <div>
-        <span class="live-indicator" id="liveIndicator" style="display:none;">
-            <span class="live-dot" style="width:8px;height:8px;border-radius:50%;background:currentColor;display:inline-block;"></span>
-            <span>EN VIVO</span>
-        </span>
-    </div>
-    <div style="position: absolute; top: 0; right: 0; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-        <span class="connectivity-indicator connectivity-indicator--online" id="connectivityIndicator" style="display:none;">
-            <span class="wifi-icon">📶</span>
-            <span>En línea</span>
-        </span>
-        <span class="en-atencion-badge" id="enAtencionBadge" style="display:none;" aria-label="Citas en atención">0</span>
-    </div>
-</div>
-
-<!-- Tabla de citas del día (Desktop) -->
-<section class="card recepcion-table">
-    <div class="recepcion-header" style="margin-bottom: 16px;">
-        <h3 class="card__title" style="margin: 0; border: none; padding: 0;">Agenda</h3>
-        <input type="date" id="fechaSelector" class="form-control" style="width: auto; max-width: 180px;" value="<?= date('Y-m-d') ?>">
-        <span class="fecha-badge" id="fechaHoy"></span>
-    </div>
-    <div class="recepcion-header" style="margin-bottom: 16px; gap: 8px;">
-        <button type="button" class="btn btn--outline btn--sm" data-action="nav-fecha" data-delta="-1" title="Día anterior">← Ayer</button>
-        <button type="button" class="btn btn--primary btn--sm" data-action="ir-hoy" title="Volver a hoy">Hoy</button>
-        <button type="button" class="btn btn--outline btn--sm" data-action="nav-fecha" data-delta="1" title="Día siguiente">Mañana →</button>
-    </div>
-    <div class="table-container">
-        <table class="table">
-            <thead>
-                <tr>
-                    <th>Hora</th>
-                    <th>Cliente</th>
-                    <th>Servicio</th>
-                    <th>Especialista</th>
-                    <th>Estado</th>
-                    <th style="text-align: center;">Acción de Flujo</th>
-                </tr>
-            </thead>
-            <tbody id="tablaRecepcion">
-                <tr>
-                    <td colspan="6" class="text-center text-muted p-5">Cargando citas del día...</td>
-                </tr>
-            </tbody>
-        </table>
+        <aside class="cal-detail-card" id="calDetailPanel">
+            <h3 style="margin:0 0 8px 0;font-size:1rem;">Detalles de la Cita</h3>
+            <p style="font-size:0.85rem;color:#64748B;margin:0;">
+                Selecciona cualquier cita del calendario para gestionar llegada, atención clínica, cambio de servicios, productos o cobro. Haz clic en una hora vacía para agendar.
+            </p>
+        </aside>
     </div>
 </section>
 
-<!-- Vista de tarjetas (Mobile) -->
-<div class="recepcion-cards" id="recepcionCards" role="list" aria-label="Citas del día">
-    <!-- Las tarjetas se renderizan dinámicamente -->
-</div>
+<script>
+(function() {
+    const DEFAULT_VIEW = <?= json_encode($defaultAgendaView === 'week' ? 'week' : 'day') ?>;
+    const APP_BASE = <?= json_encode(\App\Infrastructure\Shared\Utils\AppPath::url('')) ?>;
+
+    const STATUS_MAP = {
+        PENDING:     { label: 'Programada',   badge: 'badge--warning' },
+        CONFIRMED:   { label: 'Confirmada',   badge: 'badge--success' },
+        CHECKED_IN:  { label: 'En Recepción', badge: 'badge--info' },
+        IN_PROGRESS: { label: 'En Atención',  badge: 'badge--purple' },
+        COMPLETED:   { label: 'Completada',   badge: 'badge--success' },
+        CANCELLED:   { label: 'Cancelada',    badge: 'badge--danger' },
+        NOSHOW:      { label: 'No Asistió',   badge: 'badge--danger' }
+    };
+
+    let currentView = DEFAULT_VIEW;
+    let selectedDate = window.getBogotaDateStr ? window.getBogotaDateStr() : new Date().toISOString().slice(0, 10);
+    let appointments = [];
+    let professionals = [];
+    let allServices = [];
+    let allProducts = [];
+    let selectedAppointmentId = null;
+
+    function api() { return AdminApp.getApi(); }
+    function alerts() { return AdminApp.getAlerts(); }
+    function modal() { return AdminApp.getModal(); }
+
+    function parseLocalYmd(ymd) {
+        const [y, m, d] = ymd.split('-').map(Number);
+        return new Date(y, m - 1, d, 12, 0, 0);
+    }
+
+    function formatYmd(dt) {
+        const y = dt.getFullYear();
+        const m = String(dt.getMonth() + 1).padStart(2, '0');
+        const d = String(dt.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+    }
+
+    function addDays(ymd, days) {
+        const dt = parseLocalYmd(ymd);
+        dt.setDate(dt.getDate() + days);
+        return formatYmd(dt);
+    }
+
+    function getMondayOfWeek(ymd) {
+        const dt = parseLocalYmd(ymd);
+        const day = dt.getDay(); // 0=Dom, 1=Lun
+        const diff = day === 0 ? -6 : 1 - day;
+        dt.setDate(dt.getDate() + diff);
+        return formatYmd(dt);
+    }
+
+    function formatTime12(ts) {
+        if (!ts) return '--:--';
+        const parts = ts.split(' ');
+        const hm = (parts[1] || ts).slice(0, 5);
+        const [hStr, mStr] = hm.split(':');
+        let h = parseInt(hStr, 10);
+        const ampm = h >= 12 ? 'p. m.' : 'a. m.';
+        if (h === 0) h = 12;
+        else if (h > 12) h -= 12;
+        return `${String(h).padStart(2, '0')}:${mStr} ${ampm}`;
+    }
+
+    function formatLongDate(ymd) {
+        const dt = parseLocalYmd(ymd);
+        return dt.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    }
+
+    async function init() {
+        await Promise.all([loadProfessionals(), loadServices(), loadProducts()]);
+        setView(currentView);
+        bindGlobalEvents();
+    }
+
+    async function loadProfessionals() {
+        try {
+            const res = await api().get('/api/v1/catalog/professionals');
+            professionals = Array.isArray(res.data) ? res.data : (res.data?.professionals || []);
+            const sel = document.getElementById('filterProfessional');
+            professionals.forEach(p => {
+                const pid = p.professional_profile_id || p.user_id || p.id;
+                const pname = p.full_name || `${p.first_name || ''} ${p.last_name || ''}`.trim();
+                const opt = document.createElement('option');
+                opt.value = pid;
+                opt.textContent = pname;
+                sel.appendChild(opt);
+            });
+        } catch (e) { console.error(e); }
+    }
+
+    async function loadServices() {
+        try {
+            allServices = [];
+            let page = 1;
+            let totalPages = 1;
+            do {
+                const res = await api().get(`/api/v1/catalog/services?page=${page}&per_page=100&is_active=true`);
+                if (!res.success) throw new Error('El catálogo no respondió correctamente.');
+                allServices = allServices.concat(Array.isArray(res.data) ? res.data : []);
+                totalPages = Number(res.meta?.total_pages || 1);
+                page += 1;
+            } while (page <= totalPages);
+        } catch (e) {
+            console.error('No se pudo cargar el catálogo de servicios:', e);
+            alerts().error('No se pudo cargar el catálogo completo de servicios.');
+        }
+    }
+
+    async function loadProducts() {
+        try {
+            const res = await api().get('/api/v1/catalog/products?limit=200');
+            allProducts = Array.isArray(res.data) ? res.data : (res.data?.products || []);
+        } catch (e) { console.error(e); }
+    }
+
+    function bindGlobalEvents() {
+        document.getElementById('tabDayView').addEventListener('click', () => setView('day'));
+        document.getElementById('tabWeekView').addEventListener('click', () => setView('week'));
+        document.getElementById('filterProfessional').addEventListener('change', () => loadAppointments());
+        document.getElementById('inputDayDate').addEventListener('change', (e) => {
+            if (e.target.value) {
+                selectedDate = e.target.value;
+                loadAppointments();
+            }
+        });
+        document.getElementById('btnNavPrev').addEventListener('click', () => {
+            selectedDate = addDays(selectedDate, currentView === 'week' ? -7 : -1);
+            loadAppointments();
+        });
+        document.getElementById('btnNavToday').addEventListener('click', () => {
+            selectedDate = window.getBogotaDateStr ? window.getBogotaDateStr() : formatYmd(new Date());
+            loadAppointments();
+        });
+        document.getElementById('btnNavNext').addEventListener('click', () => {
+            selectedDate = addDays(selectedDate, currentView === 'week' ? 7 : 1);
+            loadAppointments();
+        });
+        document.getElementById('inputSearchDay').addEventListener('input', () => renderDayView());
+        document.getElementById('btnNewAppointment').addEventListener('click', () => openNewAppointmentModal());
+    }
+
+    function setView(view) {
+        currentView = view;
+        document.getElementById('tabDayView').classList.toggle('agenda-tab--active', view === 'day');
+        document.getElementById('tabWeekView').classList.toggle('agenda-tab--active', view === 'week');
+        document.getElementById('sectionDayView').style.display = view === 'day' ? 'block' : 'none';
+        document.getElementById('sectionWeekView').style.display = view === 'week' ? 'block' : 'none';
+        document.getElementById('inputDayDate').style.display = view === 'day' ? 'inline-block' : 'none';
+        document.getElementById('weekRangeLabel').style.display = view === 'week' ? 'inline-block' : 'none';
+        loadAppointments();
+    }
+
+    async function loadAppointments() {
+        document.getElementById('inputDayDate').value = selectedDate;
+        const profId = document.getElementById('filterProfessional').value;
+        const profQuery = profId ? `&professional_id=${encodeURIComponent(profId)}` : '';
+
+        let url;
+        if (currentView === 'day') {
+            url = `/api/v1/booking/appointments?date=${selectedDate}${profQuery}`;
+        } else {
+            const mon = getMondayOfWeek(selectedDate);
+            const sat = addDays(mon, 5);
+            document.getElementById('weekRangeLabel').textContent = `${mon} al ${sat}`;
+            url = `/api/v1/booking/appointments?date_start=${mon}&date_end=${sat}${profQuery}`;
+        }
+
+        try {
+            const res = await api().get(url);
+            appointments = Array.isArray(res.data) ? res.data : [];
+            updateKpis();
+            if (currentView === 'day') {
+                renderDayView();
+            } else {
+                renderWeekView();
+            }
+        } catch (err) {
+            alerts().error(err.message || 'No se pudieron cargar las citas.');
+        }
+    }
+
+    function updateKpis() {
+        const total = appointments.length;
+        const checkedIn = appointments.filter(a => a.status_code === 'CHECKED_IN').length;
+        const inProgress = appointments.filter(a => a.status_code === 'IN_PROGRESS').length;
+        const completed = appointments.filter(a => a.status_code === 'COMPLETED').length;
+        const sum = appointments
+            .filter(a => !['CANCELLED', 'NOSHOW'].includes(a.status_code))
+            .reduce((acc, a) => acc + Number(a.computed_total ?? a.final_price ?? 0), 0);
+
+        document.getElementById('kpiTotal').textContent = total;
+        document.getElementById('kpiCheckedIn').textContent = checkedIn;
+        document.getElementById('kpiInProgress').textContent = inProgress;
+        document.getElementById('kpiCompleted').textContent = completed;
+        document.getElementById('kpiAmount').textContent = formatCOP(sum);
+    }
+
+    function buildActionButtons(a) {
+        const id = a.appointment_id;
+        const st = a.status_code;
+        const btns = [];
+
+        if (st === 'PENDING' || st === 'CONFIRMED') {
+            btns.push(`<button class="btn-xs btn-xs--cyan" data-action="check-in" data-id="${id}">✓ Llegó</button>`);
+            btns.push(`<button class="btn-xs btn-xs--purple" data-action="start-open" data-id="${id}">▶ Atender</button>`);
+            btns.push(`<button class="btn-xs btn-xs--amber" data-action="noshow" data-id="${id}">No Asistió</button>`);
+            btns.push(`<button class="btn-xs btn-xs--red" data-action="cancel" data-id="${id}">Cancelar</button>`);
+        } else if (st === 'CHECKED_IN') {
+            btns.push(`<button class="btn-xs btn-xs--purple" data-action="start-open" data-id="${id}">▶ Iniciar Atención</button>`);
+            btns.push(`<button class="btn-xs btn-xs--indigo" data-action="workspace" data-id="${id}">📋 Ficha</button>`);
+            btns.push(`<button class="btn-xs btn-xs--amber" data-action="noshow" data-id="${id}">No Asistió</button>`);
+            btns.push(`<button class="btn-xs btn-xs--red" data-action="cancel" data-id="${id}">Cancelar</button>`);
+        } else if (st === 'IN_PROGRESS') {
+            btns.push(`<button class="btn-xs btn-xs--purple" data-action="workspace" data-id="${id}">📋 Ficha / Editar</button>`);
+            btns.push(`<button class="btn-xs btn-xs--green" data-action="complete-bill" data-id="${id}">✓ Finalizar y Cobrar</button>`);
+        } else if (st === 'COMPLETED') {
+            btns.push(`<button class="btn-xs btn-xs--indigo" data-action="workspace" data-id="${id}">📋 Ver Ficha</button>`);
+            if (a.invoice_id) {
+                if (a.billing_status === 'PAID') {
+                    btns.push(`<button class="btn-xs btn-xs--slate" data-action="receipt" data-invoice="${a.invoice_id}">🧾 Recibo</button>`);
+                } else {
+                    btns.push(`<button class="btn-xs btn-xs--green" data-action="workspace-bill" data-id="${id}">💳 Cobrar Pendiente</button>`);
+                }
+            } else {
+                btns.push(`<button class="btn-xs btn-xs--green" data-action="workspace-bill" data-id="${id}">💳 Facturar</button>`);
+            }
+        }
+        return btns.join('');
+    }
+
+    function renderDayView() {
+        document.getElementById('dayTitleLabel').textContent = formatLongDate(selectedDate);
+        const query = (document.getElementById('inputSearchDay').value || '').trim().toLowerCase();
+        const filtered = appointments.filter(a => {
+            if (!query) return true;
+            const hay = `${a.client_name || ''} ${a.service_name || ''} ${a.professional_name || ''} ${a.client_phone || ''}`.toLowerCase();
+            return hay.includes(query);
+        });
+
+        document.getElementById('dayCountSubtitle').textContent = `${filtered.length} cita(s)`;
+        const tbody = document.getElementById('dayTableBody');
+        const mobile = document.getElementById('dayMobileCards');
+
+        if (!filtered.length) {
+            tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:30px;color:#64748B;">No hay citas registradas para esta fecha.</td></tr>`;
+            mobile.innerHTML = `<div style="text-align:center;padding:24px;color:#64748B;">No hay citas registradas para esta fecha.</div>`;
+            return;
+        }
+
+        tbody.innerHTML = filtered.map(a => {
+            const stInfo = STATUS_MAP[a.status_code] || { label: a.status_code, badge: 'badge--warning' };
+            const servicesList = (a.services && a.services.length)
+                ? a.services.map(s => escapeHtml(s.name)).join(', ')
+                : escapeHtml(a.service_name || 'Sin servicio');
+            const extrasBadge = (a.extra_services_count > 0 || a.products_count > 0)
+                ? `<div style="margin-top:4px;font-size:0.75rem;color:#64748B;">+${a.extra_services_count || 0} extra(s), ${a.products_count || 0} prod.</div>`
+                : '';
+            const total = Number(a.computed_total ?? a.final_price ?? 0);
+
+            return `
+                <tr>
+                    <td>
+                        <strong>${formatTime12(a.scheduled_timestamp)}</strong>
+                        <div style="font-size:0.75rem;color:#64748B;">${a.duration_minutes || 60} min</div>
+                    </td>
+                    <td>
+                        <strong>${escapeHtml(a.client_name || 'Cliente')}</strong>
+                        <div style="font-size:0.78rem;color:#64748B;">${escapeHtml(a.client_phone || '')}</div>
+                    </td>
+                    <td>${servicesList}${extrasBadge}</td>
+                    <td>${escapeHtml(a.professional_name || '')}</td>
+                    <td><strong>${formatCOP(total)}</strong></td>
+                    <td><span class="badge ${stInfo.badge}">${escapeHtml(stInfo.label)}</span></td>
+                    <td><div class="action-group">${buildActionButtons(a)}</div></td>
+                </tr>
+            `;
+        }).join('');
+
+        mobile.innerHTML = filtered.map(a => {
+            const stInfo = STATUS_MAP[a.status_code] || { label: a.status_code, badge: 'badge--warning' };
+            const total = Number(a.computed_total ?? a.final_price ?? 0);
+            return `
+                <div class="m-cita-card">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                        <strong>${formatTime12(a.scheduled_timestamp)} · ${escapeHtml(a.client_name || '')}</strong>
+                        <span class="badge ${stInfo.badge}">${escapeHtml(stInfo.label)}</span>
+                    </div>
+                    <div style="font-size:0.84rem;color:#475569;margin-bottom:8px;">
+                        ${escapeHtml(a.service_name || '')} · <strong>${formatCOP(total)}</strong> · ${escapeHtml(a.professional_name || '')}
+                    </div>
+                    <div class="action-group">${buildActionButtons(a)}</div>
+                </div>
+            `;
+        }).join('');
+
+        bindActionButtons(tbody);
+        bindActionButtons(mobile);
+    }
+
+    function renderWeekView() {
+        const mon = getMondayOfWeek(selectedDate);
+        const days = Array.from({ length: 6 }, (_, i) => addDays(mon, i));
+
+        const thead = document.getElementById('calTableHead');
+        thead.innerHTML = `<tr><th class="cal-hour-col">Hora</th>${days.map(d => {
+            const dt = parseLocalYmd(d);
+            const label = dt.toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' });
+            return `<th>${escapeHtml(label)}</th>`;
+        }).join('')}</tr>`;
+
+        const tbody = document.getElementById('calTableBody');
+        let html = '';
+        for (let hour = 7; hour <= 19; hour++) {
+            const hourStr = String(hour).padStart(2, '0');
+            const label12 = formatTime12(`${hourStr}:00:00`);
+            html += `<tr><td class="cal-hour-cell">${label12}</td>`;
+            days.forEach(d => {
+                const slotEvents = appointments.filter(a => {
+                    if (!a.scheduled_timestamp) return false;
+                    const [aDate, aTime] = a.scheduled_timestamp.split(' ');
+                    if (aDate !== d) return false;
+                    return parseInt((aTime || '00').slice(0, 2), 10) === hour;
+                });
+
+                if (slotEvents.length) {
+                    html += `<td>${slotEvents.map(a => `
+                        <div class="cal-event cal-event--${a.status_code}" data-cal-id="${a.appointment_id}">
+                            <strong>${formatTime12(a.scheduled_timestamp)}</strong> ${escapeHtml(a.client_name || '')}
+                            <div style="font-size:0.7rem;opacity:0.9;">${escapeHtml(a.service_name || '')}</div>
+                        </div>
+                    `).join('')}</td>`;
+                } else {
+                    html += `<td><button type="button" class="cal-slot-btn" data-new-date="${d}" data-new-hour="${hourStr}:00" title="Agendar cita a las ${label12}"></button></td>`;
+                }
+            });
+            html += '</tr>';
+        }
+        tbody.innerHTML = html;
+
+        tbody.querySelectorAll('.cal-event').forEach(el => {
+            el.addEventListener('click', () => {
+                const id = parseInt(el.dataset.calId, 10);
+                selectedAppointmentId = id;
+                const found = appointments.find(x => Number(x.appointment_id) === id);
+                if (found) renderCalendarDetail(found);
+            });
+        });
+
+        tbody.querySelectorAll('.cal-slot-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                openNewAppointmentModal(btn.dataset.newDate, btn.dataset.newHour);
+            });
+        });
+
+        if (selectedAppointmentId) {
+            const found = appointments.find(x => Number(x.appointment_id) === selectedAppointmentId);
+            if (found) renderCalendarDetail(found);
+        }
+    }
+
+    function renderCalendarDetail(a) {
+        const panel = document.getElementById('calDetailPanel');
+        const stInfo = STATUS_MAP[a.status_code] || { label: a.status_code, badge: 'badge--warning' };
+        const total = Number(a.computed_total ?? a.final_price ?? 0);
+
+        panel.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <h3 style="margin:0;font-size:1rem;">Cita #${a.appointment_id}</h3>
+                <span class="badge ${stInfo.badge}">${escapeHtml(stInfo.label)}</span>
+            </div>
+            <div style="font-size:0.86rem;line-height:1.55;margin-bottom:14px;">
+                <div><strong>Paciente:</strong> ${escapeHtml(a.client_name || '')}</div>
+                <div style="color:#64748B;">${escapeHtml(a.client_phone || '')}</div>
+                <div><strong>Fecha:</strong> ${escapeHtml(a.scheduled_timestamp || '')}</div>
+                <div><strong>Especialista:</strong> ${escapeHtml(a.professional_name || '')}</div>
+                <div><strong>Servicios:</strong> ${(a.services && a.services.length) ? a.services.map(s => escapeHtml(s.name)).join(', ') : escapeHtml(a.service_name || '')}</div>
+                <div><strong>Total actual:</strong> <strong style="color:#0F172A;">${formatCOP(total)}</strong></div>
+            </div>
+            <div class="action-group" style="flex-direction:column;">
+                ${buildActionButtons(a)}
+            </div>
+        `;
+        bindActionButtons(panel);
+    }
+
+    function bindActionButtons(container) {
+        container.querySelectorAll('[data-action]').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const action = btn.dataset.action;
+                const id = parseInt(btn.dataset.id || '0', 10);
+                if (action === 'check-in') await doStatusTransition(id, 'check-in', 'Llegada registrada en recepción.');
+                else if (action === 'start-open') await startAndOpenWorkspace(id);
+                else if (action === 'noshow') await doStatusTransition(id, 'noshow', 'Cita marcada como No Asistió.');
+                else if (action === 'cancel') await doCancelAppointment(id);
+                else if (action === 'workspace') await openConsultationWorkspace(id, 'tab-clinical');
+                else if (action === 'complete-bill') await openConsultationWorkspace(id, 'tab-billing');
+                else if (action === 'workspace-bill') await openConsultationWorkspace(id, 'tab-billing');
+                else if (action === 'receipt') await openReceiptModal(parseInt(btn.dataset.invoice, 10));
+            });
+        });
+    }
+
+    async function doStatusTransition(id, endpoint, okMsg) {
+        try {
+            await api().patch(`/api/v1/booking/appointments/${id}/${endpoint}`, {});
+            alerts().success(okMsg);
+            await loadAppointments();
+        } catch (err) {
+            alerts().error(err.message || 'No se pudo actualizar el estado de la cita.');
+        }
+    }
+
+    async function doCancelAppointment(id) {
+        const reason = prompt('Motivo de cancelación (opcional):') ?? 'Cancelación desde Agenda y Recepción';
+        try {
+            await api().patch(`/api/v1/booking/appointments/${id}/cancel`, { reason });
+            alerts().success('Cita cancelada.');
+            await loadAppointments();
+        } catch (err) {
+            alerts().error(err.message || 'No se pudo cancelar la cita.');
+        }
+    }
+
+    async function startAndOpenWorkspace(id) {
+        try {
+            await api().patch(`/api/v1/booking/appointments/${id}/start`, {});
+            alerts().success('Atención iniciada en cabina.');
+            await loadAppointments();
+            await openConsultationWorkspace(id, 'tab-clinical');
+        } catch (err) {
+            alerts().error(err.message || 'No se pudo iniciar la atención.');
+        }
+    }
+
+    // =========================================================================
+    // MODAL: + NUEVA CITA (con rol CLIENT = 5)
+    // =========================================================================
+    async function openNewAppointmentModal(preDate = null, preHour = null) {
+        let clients = [];
+        try {
+            const res = await api().get('/api/v1/admin/users?role_id=5');
+            clients = Array.isArray(res.data) ? res.data : (res.data?.users || []);
+        } catch (e) { console.error(e); }
+
+        const defaultDate = preDate || selectedDate;
+        const profOpts = professionals.map(p => {
+            const pid = p.professional_profile_id || p.user_id || p.id;
+            const pname = p.full_name || `${p.first_name || ''} ${p.last_name || ''}`.trim();
+            return `<option value="${pid}">${escapeHtml(pname)}</option>`;
+        }).join('');
+
+        const serviceChecks = allServices.map(s => `
+            <label class="new-appt-service-option" for="newSrv${s.service_id}">
+                <span class="new-appt-service-option__info">
+                    <input type="checkbox" id="newSrv${s.service_id}" class="new-srv-check" value="${s.service_id}" data-price="${s.base_price}" data-dur="${s.duration_minutes || 60}">
+                    <span class="new-appt-service-option__name">
+                        ${escapeHtml(s.name)}
+                        <small class="new-appt-service-option__duration">${s.duration_minutes || 60} min</small>
+                    </span>
+                </span>
+                <strong class="new-appt-service-option__price">${formatCOP(s.base_price)}</strong>
+            </label>
+        `).join('');
+
+        const bodyHtml = `
+            <form id="formNewAppointment" class="new-appointment-form">
+                <div class="new-appt-client-field">
+                    <div class="new-appt-client-heading">
+                        <label for="newApptClient">Paciente / Cliente</label>
+                        <button type="button" class="btn-xs btn-xs--cyan" id="btnToggleQuickClient" aria-expanded="false" aria-controls="quickClientBox">+ Nuevo paciente</button>
+                    </div>
+                    <label class="new-appt-field-label" for="searchClientInput">Buscar en pacientes</label>
+                    <input type="search" id="searchClientInput" class="form-input" placeholder="Nombre o teléfono..." autocomplete="off" aria-describedby="clientSearchStatus">
+                    <div id="clientSearchStatus" class="new-appt-search-status" role="status" aria-live="polite">${clients.length} ${clients.length === 1 ? 'paciente disponible' : 'pacientes disponibles'}.</div>
+                    <label class="new-appt-field-label" for="newApptClient">Seleccionar paciente *</label>
+                    <select id="newApptClient" class="form-input" required>
+                        <option value="">-- Seleccione paciente --</option>
+                        ${clients.map(c => `<option value="${c.user_id}">${escapeHtml((c.first_name || '') + ' ' + (c.last_name || ''))} · ${escapeHtml(c.auth_phone || c.phone_number || '')}</option>`).join('')}
+                    </select>
+                </div>
+
+                <div id="quickClientBox" class="quick-client-box" hidden>
+                    <div class="quick-client-box__header">
+                        <strong class="quick-client-box__title">Registro rápido de paciente</strong>
+                        <p class="quick-client-box__description">Ingresa los datos básicos. Nombre, apellido y teléfono son necesarios.</p>
+                    </div>
+                    <div class="quick-client-grid">
+                        <div class="quick-client-field">
+                            <label for="qcFirst">Nombre <span aria-hidden="true">*</span></label>
+                            <input type="text" id="qcFirst" class="form-input" autocomplete="given-name" aria-required="true" disabled>
+                        </div>
+                        <div class="quick-client-field">
+                            <label for="qcLast">Apellido <span aria-hidden="true">*</span></label>
+                            <input type="text" id="qcLast" class="form-input" autocomplete="family-name" aria-required="true" disabled>
+                        </div>
+                        <div class="quick-client-field">
+                            <label for="qcPhone">Teléfono / WhatsApp <span aria-hidden="true">*</span></label>
+                            <input type="tel" id="qcPhone" class="form-input" autocomplete="tel" inputmode="tel" aria-required="true" disabled>
+                        </div>
+                        <div class="quick-client-field">
+                            <label for="qcEmail">Correo electrónico <span style="font-weight:400;color:#64748B;">(opcional)</span></label>
+                            <input type="email" id="qcEmail" class="form-input" autocomplete="email" inputmode="email" disabled>
+                        </div>
+                    </div>
+                    <div id="quickClientFeedback" class="quick-client-feedback" role="status" aria-live="polite" hidden></div>
+                    <div class="quick-client-actions">
+                        <button type="button" class="btn btn--primary" id="btnSaveQuickClient">Guardar y seleccionar paciente</button>
+                    </div>
+                </div>
+
+                <fieldset class="new-appt-services">
+                    <legend class="new-appt-section-label">Servicios <span>Selecciona uno o varios para la cita.</span></legend>
+                    <div class="new-appt-services-list" role="group" aria-label="Servicios disponibles">
+                        ${serviceChecks || '<div style="color:#64748B;">No hay servicios disponibles.</div>'}
+                    </div>
+                    <div id="newApptSummary" class="new-appt-summary" aria-live="polite">Total: $0 · Duración: 0 min</div>
+                </fieldset>
+
+                <div class="new-appt-schedule-grid">
+                    <div>
+                        <label class="new-appt-field-label" for="newApptProf">Especialista *</label>
+                        <select id="newApptProf" class="form-input" required>${profOpts}</select>
+                    </div>
+                    <div>
+                        <label class="new-appt-field-label" for="newApptDate">Fecha *</label>
+                        <input type="date" id="newApptDate" class="form-input" value="${defaultDate}" required>
+                    </div>
+                    <div>
+                        <label class="new-appt-field-label" for="newApptTime">Hora *</label>
+                        <input type="time" id="newApptTime" class="form-input" value="${preHour || '09:00'}" required>
+                    </div>
+                </div>
+
+                <div class="new-appt-actions">
+                    <button type="button" class="btn btn--secondary" onclick="AdminApp.getModal().close()">Cancelar</button>
+                    <button type="submit" class="btn btn--primary">Confirmar Cita</button>
+                </div>
+            </form>
+        `;
+
+        modal().open({ title: 'Registrar Nueva Cita', body: bodyHtml, size: 'md', fullscreenMobile: true });
+
+        const clientSelect = document.getElementById('newApptClient');
+        const clientSearchInput = document.getElementById('searchClientInput');
+        const clientSearchStatus = document.getElementById('clientSearchStatus');
+        const normalizeClientSearch = value => String(value || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLocaleLowerCase('es')
+            .trim();
+        const filterClients = searchTerm => {
+            const q = normalizeClientSearch(searchTerm);
+            let visibleCount = 0;
+            Array.from(clientSelect.options).forEach((opt, idx) => {
+                if (idx === 0) {
+                    opt.hidden = false;
+                    return;
+                }
+                const matches = normalizeClientSearch(opt.textContent).includes(q);
+                opt.hidden = !matches;
+                if (matches) visibleCount += 1;
+            });
+            const resultLabel = visibleCount === 1
+                ? (q ? 'paciente encontrado' : 'paciente disponible')
+                : (q ? 'pacientes encontrados' : 'pacientes disponibles');
+            clientSearchStatus.textContent = visibleCount
+                ? `${visibleCount} ${resultLabel}.`
+                : 'No se encontraron pacientes con ese criterio.';
+        };
+        clientSearchInput.addEventListener('input', () => filterClients(clientSearchInput.value));
+
+        document.getElementById('btnToggleQuickClient').addEventListener('click', () => {
+            const box = document.getElementById('quickClientBox');
+            const toggle = document.getElementById('btnToggleQuickClient');
+            box.hidden = !box.hidden;
+            box.querySelectorAll('input').forEach(input => {
+                input.disabled = box.hidden;
+            });
+            toggle.setAttribute('aria-expanded', String(!box.hidden));
+            toggle.textContent = box.hidden ? '+ Nuevo paciente' : 'Cerrar registro';
+            if (!box.hidden) document.getElementById('qcFirst').focus();
+        });
+
+        const quickClientSaveButton = document.getElementById('btnSaveQuickClient');
+        const setQuickClientFeedback = message => {
+            const feedback = document.getElementById('quickClientFeedback');
+            feedback.textContent = message;
+            feedback.hidden = false;
+        };
+        quickClientSaveButton.addEventListener('click', async () => {
+            const first = document.getElementById('qcFirst').value.trim();
+            const last = document.getElementById('qcLast').value.trim();
+            const phone = document.getElementById('qcPhone').value.trim();
+            const emailInput = document.getElementById('qcEmail');
+            const email = emailInput.value.trim() || `pac_${Date.now()}@carolinamora.local`;
+            if (!first || !last || !phone) {
+                setQuickClientFeedback('Completa el nombre, el apellido y el teléfono para continuar.');
+                document.getElementById(!first ? 'qcFirst' : !last ? 'qcLast' : 'qcPhone').focus();
+                return;
+            }
+            if (emailInput.value.trim() && !emailInput.checkValidity()) {
+                setQuickClientFeedback('Revisa el formato del correo electrónico.');
+                emailInput.focus();
+                return;
+            }
+            document.getElementById('quickClientFeedback').hidden = true;
+            quickClientSaveButton.disabled = true;
+            quickClientSaveButton.textContent = 'Guardando paciente…';
+            try {
+                const res = await api().post('/api/v1/admin/users', {
+                    first_name: first,
+                    last_name: last,
+                    auth_phone: phone,
+                    email: email,
+                    role_id: 5,
+                    password: 'Cm_' + Math.random().toString(36).slice(2, 10)
+                });
+                const newUser = res.data;
+                const uid = newUser?.user_id || newUser?.id;
+                const opt = document.createElement('option');
+                opt.value = uid;
+                opt.textContent = `${first} ${last} · ${phone}`;
+                opt.selected = true;
+                clientSelect.appendChild(opt);
+                clientSearchInput.value = '';
+                filterClients('');
+                ['qcFirst', 'qcLast', 'qcPhone', 'qcEmail'].forEach(id => {
+                    const input = document.getElementById(id);
+                    input.value = '';
+                    input.disabled = true;
+                });
+                document.getElementById('quickClientFeedback').hidden = true;
+                document.getElementById('quickClientBox').hidden = true;
+                document.getElementById('btnToggleQuickClient').setAttribute('aria-expanded', 'false');
+                document.getElementById('btnToggleQuickClient').textContent = '+ Nuevo paciente';
+                alerts().success('Paciente creado y seleccionado.');
+            } catch (err) {
+                setQuickClientFeedback(err.message || 'No se pudo registrar el paciente.');
+            } finally {
+                quickClientSaveButton.disabled = false;
+                quickClientSaveButton.textContent = 'Guardar y seleccionar paciente';
+            }
+        });
+
+        const updateSummary = () => {
+            let total = 0, dur = 0;
+            document.querySelectorAll('.new-srv-check:checked').forEach(chk => {
+                total += Number(chk.dataset.price || 0);
+                dur += Number(chk.dataset.dur || 0);
+            });
+            document.getElementById('newApptSummary').textContent = `Total: ${formatCOP(total)} · Duración: ${dur} min`;
+        };
+        document.querySelectorAll('.new-srv-check').forEach(chk => chk.addEventListener('change', updateSummary));
+
+        document.getElementById('formNewAppointment').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const clientId = parseInt(clientSelect.value, 10);
+            const profId = parseInt(document.getElementById('newApptProf').value, 10);
+            const dateVal = document.getElementById('newApptDate').value;
+            const timeVal = document.getElementById('newApptTime').value;
+            const serviceIds = Array.from(document.querySelectorAll('.new-srv-check:checked')).map(c => parseInt(c.value, 10));
+
+            if (!clientId || !profId || !serviceIds.length) {
+                alerts().error('Selecciona paciente, especialista y al menos un servicio.');
+                return;
+            }
+
+            try {
+                await api().post('/api/v1/booking/appointments', {
+                    client_profile_id: clientId,
+                    professional_profile_id: profId,
+                    branch_id: 1,
+                    service_ids: serviceIds,
+                    scheduled_timestamp: `${dateVal} ${timeVal}:00`,
+                    source_channel: 'ADMIN_PANEL'
+                });
+                modal().close();
+                alerts().success('Cita agendada exitosamente.');
+                selectedDate = dateVal;
+                await loadAppointments();
+            } catch (err) {
+                alerts().error(err.message || 'No se pudo crear la cita.');
+            }
+        });
+    }
+
+    // =========================================================================
+    // WORKSPACE DE CONSULTA Y ATENCIÓN (4 PESTAÑAS)
+    // =========================================================================
+    async function openConsultationWorkspace(appointmentId, initialTab = 'tab-clinical') {
+        try {
+            const res = await api().get(`/api/v1/booking/appointments/${appointmentId}/consultation`);
+            const data = res.data;
+            renderWorkspaceModal(data, initialTab);
+        } catch (err) {
+            alerts().error(err.message || 'No se pudo cargar la ficha de atención.');
+        }
+    }
+
+    function renderWorkspaceModal(data, activeTab = 'tab-clinical') {
+        const appt = data.appointment;
+        const ch = data.clinical_history || {};
+        const patientProfile = data.patient_clinical_profile || {};
+        const booked = (data.services || data.booked_services || []).filter(service => !service.status || service.status === 'ACTIVE');
+        const extras = data.extra_services || [];
+        const prods = data.products || [];
+        const inv = data.invoice || null;
+        const tax = data.tax_config || data.tax_settings || { applies_tax: false, default_tax_rate: 0, tax_included_in_price: true };
+        const totals = data.totals || { grand_total: 0 };
+        const showServiceFeedback = (message, type = 'success') => {
+            const feedback = document.getElementById('wsServicesFeedback');
+            if (!feedback) return;
+            feedback.textContent = message;
+            feedback.className = `ws-services-feedback ws-services-feedback--${type}`;
+            feedback.hidden = false;
+        };
+        const showInlineFeedback = (elementId, message, type = 'success') => {
+            const feedback = document.getElementById(elementId);
+            if (!feedback) return;
+            feedback.textContent = message;
+            feedback.className = `ws-inline-feedback ws-inline-feedback--${type}`;
+            feedback.hidden = false;
+        };
+
+        const canEdit = !['CANCELLED', 'NOSHOW'].includes(appt.status_code);
+        const sortedServices = [...allServices].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'es'));
+        const srvOptions = sortedServices.map(s => `<option value="${s.service_id}" data-price="${s.base_price}">${escapeHtml(s.name)} (${formatCOP(s.base_price)})</option>`).join('');
+        const prodOptions = allProducts.map(p => {
+            const pPrice = Number(p.unit_price ?? p.sale_price ?? 0);
+            return `<option value="${p.product_id || p.id}" data-price="${pPrice}" data-stock="${p.current_stock}">${escapeHtml(p.name)} — Stock: ${p.current_stock} (${formatCOP(pPrice)})</option>`;
+        }).join('');
+
+        const html = `
+            <div class="ws-header-banner">
+                <div class="ws-header-meta">
+                    <span>${escapeHtml(appt.client_phone || '')}</span>
+                    <span>${escapeHtml(appt.scheduled_timestamp || '')}</span>
+                    <span>Esp: ${escapeHtml(appt.professional_name || '')}</span>
+                </div>
+                <div class="ws-header-total">
+                    <span class="ws-header-total__label">A pagar</span>
+                    <strong class="ws-header-total__value" id="wsHeaderTotal">${formatCOP(totals.grand_total)}</strong>
+                </div>
+            </div>
+
+            <div class="ws-tabs">
+                <button type="button" class="ws-tab-btn ${activeTab === 'tab-clinical' ? 'ws-tab-btn--active' : ''}" data-ws-tab="tab-clinical">1. Historia Clínica & Alergias</button>
+                <button type="button" class="ws-tab-btn ${activeTab === 'tab-services' ? 'ws-tab-btn--active' : ''}" data-ws-tab="tab-services">2. Servicios y Precios</button>
+                <button type="button" class="ws-tab-btn ${activeTab === 'tab-products' ? 'ws-tab-btn--active' : ''}" data-ws-tab="tab-products">3. Productos Adicionales</button>
+                <button type="button" class="ws-tab-btn ${activeTab === 'tab-billing' ? 'ws-tab-btn--active' : ''}" data-ws-tab="tab-billing">4. Cobro y Factura</button>
+            </div>
+
+            <!-- TAB 1: HISTORIA CLÍNICA -->
+            <div id="tab-clinical" class="ws-panel ${activeTab === 'tab-clinical' ? 'ws-panel--active' : ''}">
+                <div class="ws-alert-allergies">
+                    <strong style="color:#991B1B;display:block;margin-bottom:8px;">⚠️ Antecedentes Permanentes del Paciente (Alergias e Intervenciones Previas)</strong>
+                    <div class="ws-clinical-profile-grid">
+                        <div>
+                            <label class="ws-field-label" for="wsAllergies">Alergias conocidas</label>
+                            <textarea id="wsAllergies" class="form-input" rows="3">${escapeHtml(patientProfile.medical_notes_allergies || appt.allergies || '')}</textarea>
+                        </div>
+                        <div>
+                            <label class="ws-field-label" for="wsPrevInterventions">Intervenciones / Procedimientos previos</label>
+                            <textarea id="wsPrevInterventions" class="form-input" rows="3">${escapeHtml(patientProfile.previous_interventions || appt.previous_interventions || '')}</textarea>
+                        </div>
+                    </div>
+                    <div class="ws-clinical-profile-actions">
+                        <div>
+                            <label class="ws-field-label" for="wsContraindications">Contraindicaciones</label>
+                            <input type="text" id="wsContraindications" class="form-input" placeholder="Notas médicas, tipo de piel o alertas..." value="${escapeHtml(patientProfile.contraindications_notes || appt.contraindications_notes || '')}">
+                        </div>
+                        <button type="button" class="btn btn--secondary" id="btnSavePatientProfile">Guardar Antecedentes</button>
+                    </div>
+                    <div id="wsClinicalFeedback" class="ws-inline-feedback" role="status" aria-live="polite" hidden></div>
+                </div>
+
+                <form id="formClinicalHistory" class="ws-box">
+                    <strong style="display:block;margin-bottom:10px;">Registro Clínico de esta Sesión</strong>
+                    <div class="ws-history-grid">
+                        <div>
+                            <label class="ws-field-label" for="chAnamnesis">Anamnesis / Motivo de consulta *</label>
+                            <textarea id="chAnamnesis" class="form-input" rows="4" required>${escapeHtml(ch.anamnesis || '')}</textarea>
+                        </div>
+                        <div>
+                            <label class="ws-field-label" for="chDiagnostico">Valoración / Diagnóstico estético</label>
+                            <textarea id="chDiagnostico" class="form-input" rows="4">${escapeHtml(ch.diagnostico || '')}</textarea>
+                        </div>
+                        <div>
+                            <label class="ws-field-label" for="chTratamiento">Plan / Técnica / Pigmentos usados</label>
+                            <textarea id="chTratamiento" class="form-input" rows="4">${escapeHtml(ch.tratamiento_plan || '')}</textarea>
+                        </div>
+                        <div>
+                            <label class="ws-field-label" for="chEvolucion">Observaciones y cuidados posteriores</label>
+                            <textarea id="chEvolucion" class="form-input" rows="4">${escapeHtml(ch.observaciones_evolucion || '')}</textarea>
+                        </div>
+                    </div>
+                    <div class="ws-form-actions">
+                        <button type="submit" class="btn btn--primary">Guardar Historia Clínica</button>
+                    </div>
+                    <div id="wsHistoryFeedback" class="ws-inline-feedback" role="status" aria-live="polite" hidden></div>
+                </form>
+
+                <div class="ws-box">
+                    <div class="ws-photo-heading">
+                        <strong>📸 Fotos Antes / Después de la Sesión</strong>
+                    </div>
+                    <label class="ws-field-label" for="wsPhotoFile">Seleccionar fotografía</label>
+                    <div class="ws-photo-upload">
+                        <input type="file" id="wsPhotoFile" class="ws-photo-input" accept="image/*" aria-describedby="wsPhotoHint">
+                        <button type="button" class="btn btn--secondary" id="btnUploadWsPhoto">Subir foto</button>
+                    </div>
+                    <p class="ws-field-hint" id="wsPhotoHint">Elige una imagen desde tu dispositivo. Puedes añadir varias fotos, una por vez.</p>
+                    <div id="wsPhotoFeedback" class="ws-inline-feedback" role="status" aria-live="polite" hidden></div>
+                    <div class="ws-media-grid" id="wsMediaGrid">Cargando fotos...</div>
+                </div>
+            </div>
+
+            <!-- TAB 2: SERVICIOS Y PRECIOS -->
+            <div id="tab-services" class="ws-panel ${activeTab === 'tab-services' ? 'ws-panel--active' : ''}">
+                <div class="ws-box">
+                    <strong style="display:block;margin-bottom:8px;">Servicios Agendados (Puedes cambiar el servicio o ajustar su valor según valoración)</strong>
+                    ${booked.map(b => `
+                        <div class="ws-list-row" data-asv-id="${b.appointment_service_id}">
+                            <div style="flex:1;min-width:210px;">
+                                <label class="ws-field-label" for="asvService-${b.appointment_service_id}">Servicio realizado</label>
+                                <select id="asvService-${b.appointment_service_id}" class="form-input asv-service-select">
+                                    ${allServices.map(s => `<option value="${s.service_id}" ${Number(s.service_id) === Number(b.service_id) ? 'selected' : ''}>${escapeHtml(s.name)} (Base: ${formatCOP(s.base_price)})</option>`).join('')}
+                                </select>
+                            </div>
+                            <div style="width:140px;">
+                                <label class="ws-field-label" for="asvPrice-${b.appointment_service_id}">Valor final ($ COP)</label>
+                                <input type="number" id="asvPrice-${b.appointment_service_id}" step="1000" min="0" class="form-input asv-price-input" value="${Number(b.agreed_price ?? b.effective_price ?? b.base_price_at_booking ?? 0)}">
+                            </div>
+                            <div style="flex:1;min-width:160px;">
+                                <label class="ws-field-label" for="asvReason-${b.appointment_service_id}">Motivo ajuste / cambio</label>
+                                <input type="text" id="asvReason-${b.appointment_service_id}" class="form-input asv-reason-input" value="${escapeHtml(b.price_adjustment_reason || '')}" placeholder="Ej: Cejas mixtas / dificultad">
+                            </div>
+                            ${canEdit ? `
+                                <div class="ws-service-actions">
+                                    <button type="button" class="btn btn--primary btn--sm btn-save-booked-srv">Actualizar</button>
+                                    <button type="button" class="btn-xs ws-remove-button btn-remove-booked-srv">Quitar</button>
+                                </div>
+                            ` : ''}
+                        </div>
+                    `).join('') || '<div style="color:#64748B;">Sin servicios base.</div>'}
+                </div>
+
+                <div class="ws-box">
+                    <strong style="display:block;margin-bottom:8px;">Servicios Adicionales Agregados en Cabina</strong>
+                    <div id="wsServicesFeedback" class="ws-services-feedback" role="status" aria-live="polite" hidden></div>
+                    ${extras.map(ex => `
+                        <div class="ws-list-row">
+                            <div>
+                                <strong>${escapeHtml(ex.service_name)}</strong>
+                                <div style="font-size:0.78rem;color:#64748B;">${escapeHtml(ex.notes || '')}</div>
+                            </div>
+                            <div style="display:flex;align-items:center;gap:10px;">
+                                <strong>${formatCOP(ex.line_total ?? ex.unit_price ?? ex.agreed_price ?? 0)}</strong>
+                                ${canEdit ? `<button type="button" class="btn-xs ws-remove-button btn-del-extra" data-extra-id="${ex.appointment_service_extra_id || ex.extra_id}">Quitar</button>` : ''}
+                            </div>
+                        </div>
+                    `).join('') || '<div style="color:#64748B;margin-bottom:10px;">Ningún servicio adicional agregado.</div>'}
+
+                    ${canEdit ? `
+                        <div class="ws-add-service-form">
+                            <div class="ws-add-service-form__search">
+                                <label class="ws-field-label" for="searchExtraSrv">Buscar en los servicios</label>
+                                <input type="search" id="searchExtraSrv" class="form-input" placeholder="Escribe el nombre o la categoría...">
+                                <div id="extraSrvSearchStatus" class="ws-field-hint" role="status" aria-live="polite">${sortedServices.length} servicios disponibles.</div>
+                            </div>
+                            <div class="ws-add-service-form__select">
+                                <label class="ws-field-label" for="addExtraSrvSelect">Servicio</label>
+                                <select id="addExtraSrvSelect" class="form-input"><option value="">-- Seleccionar servicio --</option>${srvOptions}</select>
+                            </div>
+                            <div>
+                                <label class="ws-field-label" for="addExtraSrvPrice">Valor ($ COP)</label>
+                                <input type="number" id="addExtraSrvPrice" class="form-input" min="0" step="1000" placeholder="Precio">
+                            </div>
+                            <div class="ws-add-service-form__notes">
+                                <label class="ws-field-label" for="addExtraSrvNotes">Nota</label>
+                                <input type="text" id="addExtraSrvNotes" class="form-input" placeholder="Ej: Micropigmentación labios">
+                            </div>
+                            <button type="button" class="btn btn--primary btn--sm" id="btnAddExtraService">+ Agregar</button>
+                        </div>
+                    ` : ''}
+                </div>
+            </div>
+
+            <!-- TAB 3: PRODUCTOS ADICIONALES -->
+            <div id="tab-products" class="ws-panel ${activeTab === 'tab-products' ? 'ws-panel--active' : ''}">
+                <div class="ws-box">
+                    <strong style="display:block;margin-bottom:8px;">Productos Estéticos / Home-Care Adjuntados a la Consulta</strong>
+                    ${prods.map(pr => `
+                        <div class="ws-list-row">
+                            <div>
+                                <strong>${escapeHtml(pr.product_name)}</strong>
+                                <div style="font-size:0.78rem;color:#64748B;">Cant: ${pr.quantity ?? pr.quantity_used ?? 1} × ${formatCOP(pr.unit_price ?? pr.unit_price_at_consumption ?? 0)} ${pr.notes ? '· ' + escapeHtml(pr.notes) : ''}</div>
+                            </div>
+                            <div style="display:flex;align-items:center;gap:10px;">
+                                <strong>${formatCOP(pr.line_total)}</strong>
+                                ${canEdit ? `<button type="button" class="btn-xs btn-xs--red btn-del-prod" data-prod-row-id="${pr.appointment_product_id}">Quitar</button>` : ''}
+                            </div>
+                        </div>
+                    `).join('') || '<div style="color:#64748B;margin-bottom:10px;">No se han agregado productos adicionales.</div>'}
+
+                    ${canEdit ? `
+                        <div class="ws-add-product-form">
+                            <div class="ws-add-product-form__select">
+                                <label class="ws-field-label" for="addProdSelect">Producto del inventario</label>
+                                <select id="addProdSelect" class="form-input"><option value="">-- Seleccionar producto --</option>${prodOptions}</select>
+                            </div>
+                            <div>
+                                <label class="ws-field-label" for="addProdQty">Cantidad</label>
+                                <input type="number" id="addProdQty" class="form-input" value="1" min="1" step="1">
+                            </div>
+                            <div>
+                                <label class="ws-field-label" for="addProdPrice">Precio unitario</label>
+                                <input type="number" id="addProdPrice" class="form-input" min="0" step="500">
+                            </div>
+                            <button type="button" class="btn btn--primary btn--sm" id="btnAddProdToAppt">+ Adjuntar</button>
+                        </div>
+                    ` : ''}
+                </div>
+            </div>
+
+            <!-- TAB 4: COBRO Y FACTURA -->
+            <div id="tab-billing" class="ws-panel ${activeTab === 'tab-billing' ? 'ws-panel--active' : ''}">
+                <div class="ws-box">
+                    <div class="ws-billing-summary">
+                        <div>
+                            <div>Servicios base: <strong>${formatCOP(totals.services_subtotal ?? totals.booked_services ?? 0)}</strong></div>
+                            <div>Servicios extra: <strong>${formatCOP(totals.extras_subtotal ?? totals.extra_services ?? 0)}</strong></div>
+                            <div>Productos adicionales: <strong>${formatCOP(totals.products_subtotal ?? totals.products ?? 0)}</strong></div>
+                        </div>
+                        <div class="ws-billing-total">
+                            <div style="font-size:0.82rem;color:#64748B;">
+                                IVA configurado: ${tax.applies_tax ? `${tax.default_tax_rate}% (${tax.tax_included_in_price ? 'Incluido en precio' : 'Adicional al subtotal'})` : 'No aplica (0%)'}
+                            </div>
+                            <div style="font-size:1.35rem;font-weight:800;color:#0F172A;margin-top:4px;">Total: ${formatCOP(totals.grand_total)}</div>
+                        </div>
+                    </div>
+                </div>
+
+                ${inv ? `
+                    <div class="ws-box" style="background:#ECFDF5;border-color:#A7F3D0;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+                            <div>
+                                <strong>Factura ${escapeHtml(inv.invoice_number)}</strong> · Estado: <span class="badge ${inv.billing_status === 'PAID' ? 'badge--success' : 'badge--warning'}">${escapeHtml(inv.billing_status)}</span>
+                                <div style="font-size:0.84rem;">Total facturado: <strong>${formatCOP(inv.grand_total)}</strong></div>
+                            </div>
+                            <div style="display:flex;gap:8px;">
+                                <button type="button" class="btn btn--secondary btn--sm" id="btnOpenWsReceipt">🧾 Ver / Imprimir Recibo</button>
+                                ${inv.billing_status !== 'PAID' ? `<button type="button" class="btn btn--primary btn--sm" id="btnPayExistingInv">💳 Registrar Pago Ahora</button>` : ''}
+                            </div>
+                        </div>
+                    </div>
+                ` : `
+                    <div class="ws-box">
+                        <div class="ws-billing-payment-form">
+                            <div>
+                                <label class="ws-field-label" for="billMethod">Método de pago</label>
+                                <select id="billMethod" class="form-input">
+                                    <option value="CASH">Efectivo</option>
+                                    <option value="TRANSFER">Transferencia Bancaria</option>
+                                    <option value="NEQUI">Nequi</option>
+                                    <option value="DAVIPLATA">Daviplata</option>
+                                    <option value="DEBIT_CARD">Tarjeta Débito</option>
+                                    <option value="CREDIT_CARD">Tarjeta Crédito</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="ws-field-label" for="billDiscount">Descuento ($ COP)</label>
+                                <input type="number" id="billDiscount" class="form-input" value="0" min="0" step="1000">
+                            </div>
+                            <div>
+                                <label class="ws-field-label" for="billRef">Referencia / Notas</label>
+                                <input type="text" id="billRef" class="form-input" placeholder="Comprobante o nota">
+                            </div>
+                        </div>
+                        <div class="ws-billing-actions">
+                            <button type="button" class="btn btn--secondary" id="btnGenerateDeferred">Guardar Factura Pendiente</button>
+                            <button type="button" class="btn btn--primary" id="btnFinalizeAndPay">Finalizar Cita y Cobrar Ahora</button>
+                        </div>
+                    </div>
+                `}
+            </div>
+        `;
+
+        modal().open({
+            title: `${appt.client_name} · Cita #${appt.appointment_id}`,
+            body: html,
+            size: 'xl',
+            fullscreenMobile: true
+        });
+
+        // Tabs switcher
+        document.querySelectorAll('[data-ws-tab]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('[data-ws-tab]').forEach(b => b.classList.remove('ws-tab-btn--active'));
+                document.querySelectorAll('.ws-panel').forEach(p => p.classList.remove('ws-panel--active'));
+                btn.classList.add('ws-tab-btn--active');
+                document.getElementById(btn.dataset.wsTab).classList.add('ws-panel--active');
+            });
+        });
+
+        // Guardar alergias / intervenciones previas del paciente
+        document.getElementById('btnSavePatientProfile').addEventListener('click', async () => {
+            try {
+                await api().put(`/api/v1/clinical/patients/${appt.client_profile_id}`, {
+                    medical_notes_allergies: document.getElementById('wsAllergies').value,
+                    previous_interventions: document.getElementById('wsPrevInterventions').value,
+                    contraindications_notes: document.getElementById('wsContraindications').value
+                });
+                showInlineFeedback('wsClinicalFeedback', 'Antecedentes del paciente actualizados.');
+            } catch (err) {
+                showInlineFeedback('wsClinicalFeedback', err.message || 'Error guardando antecedentes.', 'error');
+            }
+        });
+
+        // Guardar Historia Clínica de la cita
+        document.getElementById('formClinicalHistory').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const payload = {
+                appointment_id: appt.appointment_id,
+                anamnesis: document.getElementById('chAnamnesis').value.trim(),
+                diagnostico: document.getElementById('chDiagnostico').value.trim(),
+                tratamiento_plan: document.getElementById('chTratamiento').value.trim(),
+                observaciones_evolucion: document.getElementById('chEvolucion').value.trim()
+            };
+            try {
+                if (ch.clinical_history_id) {
+                    await api().put(`/api/v1/clinical/history/${ch.clinical_history_id}`, payload);
+                } else {
+                    await api().post('/api/v1/clinical/history', payload);
+                }
+                await openConsultationWorkspace(appt.appointment_id, 'tab-clinical');
+                showInlineFeedback('wsHistoryFeedback', 'Historia clínica guardada.');
+            } catch (err) {
+                showInlineFeedback('wsHistoryFeedback', err.message || 'No se pudo guardar la historia clínica.', 'error');
+            }
+        });
+
+        // Fotos clínicas
+        loadWorkspacePhotos(appt.appointment_id);
+        const fileInput = document.getElementById('wsPhotoFile');
+        const uploadButton = document.getElementById('btnUploadWsPhoto');
+        const defaultPhotoHint = 'Elige una imagen desde tu dispositivo. Puedes añadir varias fotos, una por vez.';
+        fileInput.addEventListener('change', () => {
+            const selectedFile = fileInput.files?.[0];
+            document.getElementById('wsPhotoHint').textContent = selectedFile
+                ? `Seleccionada: ${selectedFile.name}`
+                : defaultPhotoHint;
+        });
+        uploadButton.addEventListener('click', async () => {
+            if (!fileInput.files || !fileInput.files[0]) {
+                showInlineFeedback('wsPhotoFeedback', 'Selecciona una fotografía antes de subirla.', 'error');
+                return;
+            }
+            const fd = new FormData();
+            fd.append('file', fileInput.files[0]);
+            fd.append('title', 'Evidencia Clínica Cita #' + appt.appointment_id);
+            uploadButton.disabled = true;
+            showInlineFeedback('wsPhotoFeedback', 'Subiendo fotografía…');
+            try {
+                const token = localStorage.getItem('auth_token') || '';
+                const resp = await fetch(`${APP_BASE}/api/v1/admin/media/APPOINTMENT/${appt.appointment_id}`, {
+                    method: 'POST',
+                    headers: { 'Authorization': 'Bearer ' + token },
+                    body: fd
+                });
+                const json = await resp.json();
+                if (!resp.ok || !json.success) throw new Error(json.detail || json.message || 'Error al subir foto');
+                await loadWorkspacePhotos(appt.appointment_id);
+                fileInput.value = '';
+                document.getElementById('wsPhotoHint').textContent = defaultPhotoHint;
+                showInlineFeedback('wsPhotoFeedback', 'Fotografía clínica cargada.');
+            } catch (err) {
+                showInlineFeedback('wsPhotoFeedback', err.message || 'No se pudo subir la fotografía.', 'error');
+            } finally {
+                uploadButton.disabled = false;
+            }
+        });
+
+        // Modificar / reemplazar servicio agendado o su precio
+        document.querySelectorAll('.btn-save-booked-srv').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const row = btn.closest('[data-asv-id]');
+                const asvId = row.dataset.asvId;
+                const newSrvId = parseInt(row.querySelector('.asv-service-select').value, 10);
+                const newPrice = parseFloat(row.querySelector('.asv-price-input').value || '0');
+                const reason = row.querySelector('.asv-reason-input').value.trim();
+                try {
+                    await api().patch(`/api/v1/booking/appointments/${appt.appointment_id}/services/${asvId}`, {
+                        new_service_id: newSrvId,
+                        agreed_price: newPrice,
+                        price_adjustment_reason: reason
+                    });
+                    alerts().success('Servicio y valor actualizados.');
+                    await loadAppointments();
+                    await openConsultationWorkspace(appt.appointment_id, 'tab-services');
+                } catch (err) { alerts().error(err.message || 'No se pudo actualizar el servicio.'); }
+            });
+        });
+
+        document.querySelectorAll('.btn-remove-booked-srv').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                if (!window.confirm('¿Quitar este servicio de la cita?')) return;
+                const row = btn.closest('[data-asv-id]');
+                const asvId = row.dataset.asvId;
+                try {
+                    await api().patch(`/api/v1/booking/appointments/${appt.appointment_id}/services/${asvId}`, {
+                        action: 'cancel',
+                        price_adjustment_reason: 'Retirado desde la ficha de atención'
+                    });
+                    await loadAppointments();
+                    await openConsultationWorkspace(appt.appointment_id, 'tab-services');
+                    showServiceFeedback('Servicio retirado de la cita.');
+                } catch (err) {
+                    showServiceFeedback(err.message || 'No se pudo quitar el servicio.', 'error');
+                }
+            });
+        });
+
+        // Agregar servicio adicional
+        const extraSel = document.getElementById('addExtraSrvSelect');
+        if (extraSel) {
+            const extraServiceSearch = document.getElementById('searchExtraSrv');
+            const extraServiceSearchStatus = document.getElementById('extraSrvSearchStatus');
+            const normalizeServiceSearch = value => String(value || '')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toLocaleLowerCase('es')
+                .trim();
+
+            extraServiceSearch.addEventListener('input', () => {
+                const query = normalizeServiceSearch(extraServiceSearch.value);
+                const selectedId = extraSel.value;
+                const matches = sortedServices.filter(service => {
+                    const searchableText = normalizeServiceSearch(`${service.name || ''} ${service.category_name || ''}`);
+                    return searchableText.includes(query);
+                });
+                extraSel.innerHTML = `<option value="">-- Seleccionar servicio --</option>${matches.map(service =>
+                    `<option value="${service.service_id}" data-price="${service.base_price}">${escapeHtml(service.name)} (${formatCOP(service.base_price)})</option>`
+                ).join('')}`;
+                const selectionStillMatches = matches.some(service => String(service.service_id) === selectedId);
+                extraSel.value = selectionStillMatches ? selectedId : '';
+                if (!selectionStillMatches && selectedId) {
+                    document.getElementById('addExtraSrvPrice').value = '';
+                }
+                extraServiceSearchStatus.textContent = matches.length
+                    ? `${matches.length} ${matches.length === 1 ? 'servicio encontrado' : 'servicios encontrados'}.`
+                    : 'No se encontraron servicios con ese criterio.';
+            });
+
+            extraSel.addEventListener('change', () => {
+                const opt = extraSel.selectedOptions[0];
+                if (opt && opt.dataset.price) {
+                    document.getElementById('addExtraSrvPrice').value = opt.dataset.price;
+                }
+            });
+            document.getElementById('btnAddExtraService').addEventListener('click', async () => {
+                const sid = parseInt(extraSel.value || '0', 10);
+                const price = parseFloat(document.getElementById('addExtraSrvPrice').value || '0');
+                const notes = document.getElementById('addExtraSrvNotes').value.trim();
+                if (!sid) {
+                    showServiceFeedback('Selecciona un servicio para continuar.', 'error');
+                    return;
+                }
+                try {
+                    await api().post(`/api/v1/booking/appointments/${appt.appointment_id}/services`, {
+                        service_id: sid,
+                        agreed_price: price,
+                        notes: notes
+                    });
+                    await loadAppointments();
+                    await openConsultationWorkspace(appt.appointment_id, 'tab-services');
+                    showServiceFeedback('Servicio adicional agregado correctamente.');
+                } catch (err) {
+                    showServiceFeedback(err.message || 'No se pudo agregar el servicio.', 'error');
+                }
+            });
+        }
+
+        document.querySelectorAll('.btn-del-extra').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                try {
+                    await api().delete(`/api/v1/booking/appointments/${appt.appointment_id}/services-extra/${btn.dataset.extraId}`);
+                    await loadAppointments();
+                    await openConsultationWorkspace(appt.appointment_id, 'tab-services');
+                    showServiceFeedback('Servicio adicional retirado de la cita.');
+                } catch (err) {
+                    showServiceFeedback(err.message || 'No se pudo quitar el servicio adicional.', 'error');
+                }
+            });
+        });
+
+        // Productos adicionales
+        const prodSel = document.getElementById('addProdSelect');
+        if (prodSel) {
+            prodSel.addEventListener('change', () => {
+                const opt = prodSel.selectedOptions[0];
+                if (opt && opt.dataset.price) {
+                    document.getElementById('addProdPrice').value = opt.dataset.price;
+                }
+            });
+            document.getElementById('btnAddProdToAppt').addEventListener('click', async () => {
+                const pid = parseInt(prodSel.value || '0', 10);
+                const qty = parseFloat(document.getElementById('addProdQty').value || '1');
+                const price = parseFloat(document.getElementById('addProdPrice').value || '0');
+                if (!pid) { alerts().error('Selecciona un producto.'); return; }
+                try {
+                    await api().post(`/api/v1/booking/appointments/${appt.appointment_id}/products`, {
+                        product_id: pid,
+                        quantity: qty,
+                        agreed_price: price
+                    });
+                    alerts().success('Producto adjuntado y descontado de inventario.');
+                    await loadProducts();
+                    await loadAppointments();
+                    await openConsultationWorkspace(appt.appointment_id, 'tab-products');
+                } catch (err) { alerts().error(err.message || 'No se pudo adjuntar el producto.'); }
+            });
+        }
+
+        document.querySelectorAll('.btn-del-prod').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                try {
+                    await api().delete(`/api/v1/booking/appointments/${appt.appointment_id}/products/${btn.dataset.prodRowId}`);
+                    alerts().success('Producto retirado y stock restaurado.');
+                    await loadProducts();
+                    await loadAppointments();
+                    await openConsultationWorkspace(appt.appointment_id, 'tab-products');
+                } catch (err) { alerts().error(err.message); }
+            });
+        });
+
+        // Facturación desde Workspace
+        const finalizeAndInvoice = async (deferPayment) => {
+            try {
+                if (['PENDING', 'CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS'].includes(appt.status_code)) {
+                    await api().patch(`/api/v1/booking/appointments/${appt.appointment_id}/complete`, {});
+                }
+                const method = document.getElementById('billMethod').value;
+                const discount = parseFloat(document.getElementById('billDiscount').value || '0');
+                const ref = document.getElementById('billRef').value.trim();
+
+                const invRes = await api().post('/api/v1/billing/invoices/from-appointment', {
+                    appointment_id: appt.appointment_id,
+                    payment_method: method,
+                    gateway_ref: ref || null,
+                    discount_amount: discount,
+                    defer_payment: deferPayment
+                });
+                alerts().success(deferPayment ? 'Factura generada como pendiente de cobro.' : 'Cita finalizada y cobro registrado en ingresos.');
+                await loadAppointments();
+                const invId = invRes.data?.invoice_id;
+                if (invId) {
+                    await openReceiptModal(invId);
+                } else {
+                    await openConsultationWorkspace(appt.appointment_id, 'tab-billing');
+                }
+            } catch (err) { alerts().error(err.message || 'No se pudo generar la factura.'); }
+        };
+
+        document.getElementById('btnFinalizeAndPay')?.addEventListener('click', () => finalizeAndInvoice(false));
+        document.getElementById('btnGenerateDeferred')?.addEventListener('click', () => finalizeAndInvoice(true));
+        document.getElementById('btnOpenWsReceipt')?.addEventListener('click', () => openReceiptModal(inv.invoice_id));
+        document.getElementById('btnPayExistingInv')?.addEventListener('click', async () => {
+            const method = prompt('Método de pago (CASH, TRANSFER, NEQUI, DAVIPLATA, DEBIT_CARD, CREDIT_CARD):', 'CASH');
+            if (!method) return;
+            try {
+                await api().post(`/api/v1/billing/invoices/${inv.invoice_id}/pay`, { payment_method: method.toUpperCase() });
+                alerts().success('Pago registrado exitosamente.');
+                await loadAppointments();
+                await openReceiptModal(inv.invoice_id);
+            } catch (err) { alerts().error(err.message); }
+        });
+    }
+
+    async function loadWorkspacePhotos(appointmentId) {
+        const grid = document.getElementById('wsMediaGrid');
+        if (!grid) return;
+        try {
+            const res = await api().get(`/api/v1/admin/media/APPOINTMENT/${appointmentId}`);
+            const list = Array.isArray(res.data) ? res.data : (res.data?.items || []);
+            if (!list.length) {
+                grid.innerHTML = '<div style="font-size:0.8rem;color:#64748B;">Sin fotos clínicas cargadas aún.</div>';
+                return;
+            }
+            grid.innerHTML = list.map(m => `
+                <div class="ws-media-item">
+                    <a href="${escapeHtml(m.url || m.file_path)}" target="_blank">
+                        <img src="${escapeHtml(m.url || m.file_path)}" alt="Evidencia clínica">
+                    </a>
+                </div>
+            `).join('');
+        } catch (e) {
+            grid.innerHTML = '<div style="font-size:0.8rem;color:#64748B;">No fue posible cargar las fotos.</div>';
+        }
+    }
+
+    async function openReceiptModal(invoiceId) {
+        try {
+            const res = await api().get(`/api/v1/billing/invoices/${invoiceId}/receipt`);
+            const d = res.data;
+            const inv = d.invoice;
+            const br = d.branch;
+            const cl = d.client;
+            const items = d.items || [];
+
+            const html = `
+                <div id="printableReceipt" style="font-family:monospace;background:#FFF;padding:18px;border:1px dashed #CBD5E1;border-radius:10px;">
+                    <div style="text-align:center;margin-bottom:12px;">
+                        <strong style="font-size:1.1rem;">${escapeHtml(br.name)}</strong><br>
+                        <small>${escapeHtml(br.address || '')} ${br.phone ? '· Tel: ' + escapeHtml(br.phone) : ''}</small><br>
+                        ${br.tax_id ? `<small>NIT/RUT: ${escapeHtml(br.tax_id)}</small><br>` : ''}
+                        <div style="margin-top:6px;font-weight:700;">RECIBO ${escapeHtml(inv.invoice_number)}</div>
+                        <small>Fecha: ${escapeHtml(inv.issued_at)} · Estado: ${escapeHtml(inv.billing_status)}</small>
+                    </div>
+                    <hr style="border:none;border-top:1px dashed #CBD5E1;margin:8px 0;">
+                    <div style="font-size:0.84rem;margin-bottom:8px;">
+                        <strong>Cliente:</strong> ${escapeHtml(cl.name)} ${cl.phone ? '(' + escapeHtml(cl.phone) + ')' : ''}
+                    </div>
+                    <table style="width:100%;font-size:0.82rem;border-collapse:collapse;">
+                        <thead>
+                            <tr style="border-bottom:1px solid #E2E8F0;">
+                                <th style="text-align:left;padding:4px 0;">Concepto</th>
+                                <th style="text-align:right;padding:4px 0;">Cant</th>
+                                <th style="text-align:right;padding:4px 0;">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${items.map(it => `
+                                <tr>
+                                    <td style="padding:4px 0;">${escapeHtml(it.description)}</td>
+                                    <td style="text-align:right;">${it.quantity}</td>
+                                    <td style="text-align:right;">${formatCOP(it.line_total)}</td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                    <hr style="border:none;border-top:1px dashed #CBD5E1;margin:8px 0;">
+                    <div style="text-align:right;font-size:0.86rem;line-height:1.6;">
+                        <div>Subtotal: ${formatCOP(inv.subtotal_amount)}</div>
+                        ${inv.discount_amount > 0 ? `<div>Descuento: -${formatCOP(inv.discount_amount)}</div>` : ''}
+                        <div>IVA (${inv.tax_rate}% ${inv.tax_mode === 'INCLUDED' ? 'incl.' : ''}): ${formatCOP(inv.tax_amount)}</div>
+                        <div style="font-size:1.08rem;font-weight:800;">TOTAL: ${formatCOP(inv.grand_total)}</div>
+                    </div>
+                    <div style="text-align:center;margin-top:12px;font-size:0.78rem;color:#64748B;">
+                        ${escapeHtml(br.receipt_footer || '')}
+                    </div>
+                </div>
+                <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+                    <button type="button" class="btn btn--secondary" onclick="AdminApp.getModal().close()">Cerrar</button>
+                    <button type="button" class="btn btn--primary" onclick="window.print()">🖨️ Imprimir Recibo</button>
+                </div>
+            `;
+            modal().open({ title: `Recibo ${inv.invoice_number}`, body: html, size: 'md' });
+        } catch (err) {
+            alerts().error(err.message || 'No se pudo cargar el recibo.');
+        }
+    }
+
+    if (window.AdminApp) init();
+    else window.addEventListener('admin-app-ready', init);
+})();
+</script>
 
 <?php
 $pageContent = ob_get_clean();
-
-$extraJS = <<<'JS'
-document.addEventListener('DOMContentLoaded', () => {
-    const api = window.adminApi;
-    const alerts = window.adminAlerts;
-    const modals = window.adminModal;
-
-    const STATUS_MAP = {
-        'PENDING':     { label: 'Programada',     class: 'badge--info',     flujo: 'llego',     icon: '📅' },
-        'CONFIRMED':   { label: 'Confirmada',     class: 'badge--info',     flujo: 'llego',     icon: '✅' },
-        'IN_PROGRESS': { label: 'En Atención',    class: 'badge--warning',  flujo: 'completado', icon: '🔄' },
-        'COMPLETED':   { label: 'Completada',     class: 'badge--success',  flujo: null,        icon: '🏁' },
-        'CANCELLED':   { label: 'Cancelada',      class: 'badge--danger',   flujo: null,        icon: '❌' },
-        'NOSHOW':      { label: 'No Asistió',     class: 'badge--neutral',  flujo: null,        icon: '⚠️' },
-    };
-
-    let citas = [];
-    let fechaSeleccionada = new Date();
-    let pullStartY = 0;
-    let pullCurrentY = 0;
-    let isPulling = false;
-    let liveUpdateInterval = null;
-    let isOnline = navigator.onLine;
-
-    // --- Pull to Refresh ---
-    const pullToRefreshEl = document.getElementById('pullToRefresh');
-    const mainContent = document.querySelector('main') || document.body;
-
-    function updatePullIndicator(state) {
-        pullToRefreshEl.classList.remove('hidden', 'pulling', 'refreshing');
-        if (state === 'pulling') {
-            pullToRefreshEl.classList.add('pulling');
-            pullToRefreshEl.querySelector('.pull-icon').style.transform = 'rotate(180deg)';
-            pullToRefreshEl.querySelector('.pull-text').textContent = 'Soltar para actualizar';
-        } else if (state === 'refreshing') {
-            pullToRefreshEl.classList.add('refreshing');
-            pullToRefreshEl.querySelector('.pull-icon').style.transform = 'rotate(0deg)';
-            pullToRefreshEl.querySelector('.pull-text').textContent = 'Actualizando...';
-        } else {
-            pullToRefreshEl.classList.add('hidden');
-            pullToRefreshEl.querySelector('.pull-icon').style.transform = 'rotate(0deg)';
-            pullToRefreshEl.querySelector('.pull-text').textContent = 'Tirar para actualizar';
-        }
-    }
-
-    mainContent.addEventListener('touchstart', (e) => {
-        if (window.scrollY === 0) {
-            pullStartY = e.touches[0].clientY;
-            isPulling = true;
-        }
-    }, { passive: true });
-
-    mainContent.addEventListener('touchmove', (e) => {
-        if (!isPulling || window.scrollY > 0) return;
-        pullCurrentY = e.touches[0].clientY;
-        const delta = pullCurrentY - pullStartY;
-        if (delta > 0 && delta < 120) {
-            pullToRefreshEl.style.height = Math.min(delta, 80) + 'px';
-            updatePullIndicator('pulling');
-            e.preventDefault();
-        }
-    }, { passive: false });
-
-    mainContent.addEventListener('touchend', async () => {
-        if (!isPulling) return;
-        const delta = pullCurrentY - pullStartY;
-        isPulling = false;
-        pullToRefreshEl.style.height = '60px';
-        if (delta > 80) {
-            updatePullIndicator('refreshing');
-            await cargarCitasPorFecha();
-        }
-        updatePullIndicator('hidden');
-    }, { passive: true });
-
-    // --- Connectivity ---
-    function updateConnectivityUI() {
-        const indicator = document.getElementById('connectivityIndicator');
-        if (isOnline) {
-            indicator.className = 'connectivity-indicator connectivity-indicator--online';
-            indicator.innerHTML = '<span class="wifi-icon">📶</span><span>En línea</span>';
-        } else {
-            indicator.className = 'connectivity-indicator connectivity-indicator--offline';
-            indicator.innerHTML = '<span class="wifi-icon">📴</span><span>Sin conexión</span>';
-        }
-        indicator.style.display = 'inline-flex';
-    }
-
-    window.addEventListener('online', () => {
-        isOnline = true;
-        updateConnectivityUI();
-        if (alerts) alerts.info('Conexión restaurada. Actualizando datos...');
-        cargarCitasPorFecha();
-    });
-
-    window.addEventListener('offline', () => {
-        isOnline = false;
-        updateConnectivityUI();
-        if (alerts) alerts.warning('Sin conexión. Los cambios se sincronizarán al volver.');
-    });
-
-    updateConnectivityUI();
-
-    // --- Live Updates ---
-    function startLiveUpdates() {
-        if (liveUpdateInterval) return;
-        liveUpdateInterval = setInterval(async () => {
-            if (!document.hidden && isOnline) {
-                const indicator = document.getElementById('liveIndicator');
-                indicator.style.display = 'inline-flex';
-                try {
-                    const res = await api.get('/booking/appointments?date=' + encodeURIComponent(fechaSeleccionada.toISOString().split('T')[0]));
-                    if (res.success && res.data) {
-                        const newCitas = res.data;
-                        if (JSON.stringify(newCitas) !== JSON.stringify(citas)) {
-                            citas = newCitas;
-                            renderCitas();
-                            actualizarIndicadores();
-                        }
-                    }
-                } catch (e) {
-                    console.warn('[Recepcion] Live update failed:', e);
-                }
-                indicator.style.display = 'none';
-            }
-        }, 30000); // 30 segundos
-    }
-
-    function stopLiveUpdates() {
-        if (liveUpdateInterval) {
-            clearInterval(liveUpdateInterval);
-            liveUpdateInterval = null;
-            document.getElementById('liveIndicator').style.display = 'none';
-        }
-    }
-
-    document.addEventListener('visibilitychange', () => {
-        if (document.hidden) stopLiveUpdates();
-        else startLiveUpdates();
-    });
-
-    // --- Fecha ---
-    function actualizarFechaUI() {
-        const fechaStr = fechaSeleccionada.toISOString().split('T')[0];
-        document.getElementById('fechaSelector').value = fechaStr;
-        const fechaFormateada = fechaSeleccionada.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-        document.getElementById('fechaHoy').textContent = '📆 ' + fechaFormateada;
-    }
-
-    // --- Cargar Citas ---
-    async function cargarCitasPorFecha(fechaOverride = null) {
-        const fechaStr = fechaOverride || fechaSeleccionada.toISOString().split('T')[0];
-
-        try {
-            if (api) {
-                const res = await api.get('/booking/appointments?date=' + encodeURIComponent(fechaStr));
-                if (res.success && res.data) {
-                    citas = res.data;
-                    renderCitas();
-                    actualizarIndicadores();
-                    return;
-                }
-            }
-        } catch (error) {
-            console.warn('[Recepcion] API no disponible:', error.message);
-        }
-
-        citas = [];
-        renderCitas();
-        actualizarIndicadores();
-    }
-
-    // --- Navegación de fechas ---
-    document.querySelector('section.card .recepcion-header + .recepcion-header').parentElement.addEventListener('click', (e) => {
-        const btn = e.target.closest('button[data-action]');
-        if (!btn) return;
-
-        const action = btn.dataset.action;
-        if (action === 'nav-fecha') {
-            const delta = parseInt(btn.dataset.delta, 10);
-            fechaSeleccionada.setDate(fechaSeleccionada.getDate() + delta);
-            actualizarFechaUI();
-            cargarCitasPorFecha();
-        } else if (action === 'ir-hoy') {
-            fechaSeleccionada = new Date();
-            actualizarFechaUI();
-            cargarCitasPorFecha();
-        }
-    });
-
-    document.getElementById('fechaSelector').addEventListener('change', (e) => {
-        fechaSeleccionada = new Date(e.target.value + 'T00:00:00');
-        cargarCitasPorFecha();
-    });
-
-    // --- Render ---
-    function renderCitas() {
-        const tbody = document.getElementById('tablaRecepcion');
-        const cardsContainer = document.getElementById('recepcionCards');
-
-        if (!citas.length) {
-            const fechaStr = fechaSeleccionada.toLocaleDateString('es-CO', { day: 'numeric', month: 'long' });
-            const emptyMsg = '<tr><td colspan="6" class="text-center text-muted p-5">No hay citas programadas para ' + fechaStr + '.</td></tr>';
-            tbody.innerHTML = emptyMsg;
-            cardsContainer.innerHTML = '<div class="recepcion-card" style="text-align:center;padding:40px;color:var(--text-muted);">No hay citas programadas para ' + fechaStr + '.</div>';
-            return;
-        }
-
-        // Render tabla (Desktop)
-        tbody.innerHTML = citas.map(cita => renderCitaRow(cita)).join('');
-
-        // Render tarjetas (Mobile)
-        cardsContainer.innerHTML = citas.map(cita => renderCitaCard(cita)).join('');
-    }
-
-    function renderCitaRow(cita) {
-        const status = STATUS_MAP[cita.status_code] || { label: cita.status_code, class: 'badge--neutral', flujo: null, icon: '❓' };
-        const hora = new Date(cita.scheduled_timestamp.replace(' ', 'T')).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
-
-        let accionesHtml = '';
-        if (status.flujo === 'llego') {
-            accionesHtml = `
-                <button class="btn-flujo btn-flujo--llego" data-id="${cita.appointment_id}" data-action="check-in" title="Registrar llegada">
-                    ✅ Llegó
-                </button>
-                <button class="btn-flujo btn-flujo--cancelar" data-id="${cita.appointment_id}" data-action="cancel" title="Cancelar cita">
-                    ❌ Cancelar
-                </button>
-            `;
-        } else if (status.flujo === 'completado') {
-            accionesHtml = `
-                <button class="btn-flujo btn-flujo--completado" data-id="${cita.appointment_id}" data-action="complete" title="Finalizar servicio">
-                    🏁 Finalizar
-                </button>
-                <button class="btn-flujo btn-flujo--cancelar" data-id="${cita.appointment_id}" data-action="noshow" title="Marcar como no asistió">
-                    ⚠️ No Asistió
-                </button>
-            `;
-        } else if (cita.status_code === 'COMPLETED') {
-            accionesHtml = `
-                <button class="btn-flujo btn-flujo--factura" data-id="${cita.appointment_id}" data-action="invoice" title="Generar/Ver factura">
-                    🧾 Factura
-                </button>
-                <button class="btn-flujo btn-flujo--historial" data-id="${cita.appointment_id}" data-action="clinical" title="Ver historial clínico">
-                    📋 Historial
-                </button>
-            `;
-        } else {
-            accionesHtml = '<span class="text-muted" style="font-size:0.85rem;">' + status.icon + ' ' + status.label + '</span>';
-        }
-
-        return `
-            <tr id="recepcion-row-${cita.appointment_id}" class="swipe-container">
-                <td class="fw-bold">${hora}</td>
-                <td>${escapeHtml(cita.client_name)}</td>
-                <td>${escapeHtml(cita.service_name)}</td>
-                <td>${escapeHtml(cita.professional_name)}</td>
-                <td><span class="badge ${status.class}">${status.icon} ${status.label}</span></td>
-                <td style="text-align:center;white-space:nowrap;">${accionesHtml}</td>
-            </tr>
-        `;
-    }
-
-    function renderCitaCard(cita) {
-        const status = STATUS_MAP[cita.status_code] || { label: cita.status_code, class: 'badge--neutral', flujo: null, icon: '❓' };
-        const hora = new Date(cita.scheduled_timestamp.replace(' ', 'T')).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
-        const duracion = cita.duration_minutes ? `${cita.duration_minutes} min` : '—';
-
-        let accionesHtml = '';
-        if (status.flujo === 'llego') {
-            accionesHtml = `
-                <button class="btn-flujo btn-flujo--llego" data-id="${cita.appointment_id}" data-action="check-in">✅ Llegó</button>
-                <button class="btn-flujo btn-flujo--cancelar" data-id="${cita.appointment_id}" data-action="cancel">❌ Cancelar</button>
-            `;
-        } else if (status.flujo === 'completado') {
-            accionesHtml = `
-                <button class="btn-flujo btn-flujo--completado" data-id="${cita.appointment_id}" data-action="complete">🏁 Finalizar</button>
-                <button class="btn-flujo btn-flujo--cancelar" data-id="${cita.appointment_id}" data-action="noshow">⚠️ No Asistió</button>
-            `;
-        } else if (cita.status_code === 'COMPLETED') {
-            accionesHtml = `
-                <button class="btn-flujo btn-flujo--factura" data-id="${cita.appointment_id}" data-action="invoice">🧾 Factura</button>
-                <button class="btn-flujo btn-flujo--historial" data-id="${cita.appointment_id}" data-action="clinical">📋 Historial</button>
-            `;
-        } else if (cita.status_code === 'IN_PROGRESS') {
-            accionesHtml = `
-                <button class="btn-flujo btn-flujo--servicios" data-id="${cita.appointment_id}" data-action="add-service">➕ Servicios</button>
-                <button class="btn-flujo btn-flujo--productos" data-id="${cita.appointment_id}" data-action="add-product">📦 Productos</button>
-                <button class="btn-flujo btn-flujo--historial" data-id="${cita.appointment_id}" data-action="clinical">📋 Historial</button>
-            `;
-        } else {
-            accionesHtml = '<span class="text-muted" style="font-size:0.85rem;">' + status.icon + ' ' + status.label + '</span>';
-        }
-
-        return `
-            <article class="recepcion-card swipe-container" id="recepcion-card-${cita.appointment_id}" role="listitem" data-appointment-id="${cita.appointment_id}">
-                <div class="recepcion-card__header">
-                    <div>
-                        <div class="recepcion-card__time">${status.icon} ${hora}</div>
-                        <span class="badge ${status.class}" style="margin-top:4px;">${status.label}</span>
-                    </div>
-                    <div class="recepcion-card__status">
-                        <span class="badge ${status.class}" style="font-size:0.75rem;">${status.label}</span>
-                    </div>
-                </div>
-                <div class="recepcion-card__body">
-                    <div class="recepcion-card__field">
-                        <span class="recepcion-card__label">Cliente</span>
-                        <span class="recepcion-card__value">${escapeHtml(cita.client_name)}</span>
-                    </div>
-                    <div class="recepcion-card__field">
-                        <span class="recepcion-card__label">Especialista</span>
-                        <span class="recepcion-card__value">${escapeHtml(cita.professional_name)}</span>
-                    </div>
-                    <div class="recepcion-card__field">
-                        <span class="recepcion-card__label">Servicio</span>
-                        <span class="recepcion-card__value">${escapeHtml(cita.service_name)}</span>
-                    </div>
-                    <div class="recepcion-card__field">
-                        <span class="recepcion-card__label">Duración</span>
-                        <span class="recepcion-card__value">${duracion}</span>
-                    </div>
-                </div>
-                <div class="recepcion-card__actions">
-                    ${accionesHtml}
-                </div>
-            </article>
-        `;
-    }
-
-    // --- Event Delegation (Tabla + Tarjetas) ---
-    async function handleAction(e) {
-        const btn = e.target.closest('button[data-action]');
-        if (!btn) return;
-
-        const action = btn.dataset.action;
-        const citaId = parseInt(btn.dataset.id, 10);
-
-        if (!['check-in', 'complete', 'cancel', 'noshow', 'invoice', 'clinical', 'add-service', 'add-product'].includes(action)) {
-            return;
-        }
-
-        btn.disabled = true;
-
-        try {
-            switch (action) {
-                case 'check-in':
-                case 'complete':
-                case 'cancel':
-                case 'noshow':
-                    await transicionarCita(citaId, action);
-                    break;
-                case 'invoice':
-                    await generarFactura(citaId);
-                    break;
-                case 'clinical':
-                    await abrirHistorialClinico(citaId);
-                    break;
-                case 'add-service':
-                    await abrirBuscadorServicios(citaId);
-                    break;
-                case 'add-product':
-                    await abrirBuscadorProductos(citaId);
-                    break;
-            }
-        } finally {
-            btn.disabled = false;
-        }
-    }
-
-    document.getElementById('tablaRecepcion').addEventListener('click', handleAction);
-    document.getElementById('recepcionCards').addEventListener('click', handleAction);
-
-    // --- Transiciones de Estado ---
-    async function transicionarCita(citaId, accion) {
-        const endpointMap = {
-            'check-in': `/booking/appointments/${citaId}/check-in`,
-            'complete': `/booking/appointments/${citaId}/complete`,
-            'cancel':   `/booking/appointments/${citaId}/cancel`,
-            'noshow':   `/booking/appointments/${citaId}/noshow`,
-        };
-
-        const bodyMap = {
-            'check-in': {},
-            'complete': {},
-            'cancel': { change_reason: 'Cancelación por recepción' },
-            'noshow': { change_reason: 'Cliente no se presentó en la sucursal' },
-        };
-
-        try {
-            if (api) {
-                const res = await api.patch(endpointMap[accion], bodyMap[accion]);
-                if (res.success) {
-                    const mensajes = {
-                        'check-in': 'Cliente registrado en recepción. Atención iniciada.',
-                        'complete': 'Servicio finalizado. Proceder al cobro en caja.',
-                        'cancel': 'Cita cancelada exitosamente.',
-                        'noshow': 'Cita marcada como No Asistió.',
-                    };
-                    if (alerts) alerts.success(mensajes[accion]);
-                    await cargarCitasPorFecha();
-                    return;
-                }
-            }
-            if (alerts) alerts.error('Error al actualizar el estado de la cita.');
-        } catch (err) {
-            if (alerts) alerts.error(err.message || 'Error al actualizar el estado de la cita.');
-        }
-    }
-
-    // --- Generar Factura ---
-    async function generarFactura(citaId) {
-        if (!api) return;
-
-        // Primero verificar si ya existe factura
-        try {
-            const res = await api.get('/billing/invoices/by-appointment/' + citaId);
-            if (res.success && res.data) {
-                // Ya existe factura - mostrar detalles
-                await mostrarFactura(res.data);
-                return;
-            }
-        } catch (e) {
-            // No existe factura o error - proceder a crear
-        }
-
-        // Modal para seleccionar método de pago
-        const html = `
-            <form id="invoiceForm" style="display:flex;flex-direction:column;gap:16px;">
-                <div>
-                    <label class="form-label">Método de Pago *</label>
-                    <select name="payment_method" class="form-control" required>
-                        <option value="">Seleccionar...</option>
-                        <option value="CASH">💵 Efectivo</option>
-                        <option value="CREDIT_CARD">💳 Tarjeta Crédito</option>
-                        <option value="DEBIT_CARD">💳 Tarjeta Débito</option>
-                        <option value="TRANSFER">🏦 Transferencia</option>
-                        <option value="PAYPAL">💙 PayPal</option>
-                        <option value="OTHER">⚙️ Otro</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="form-label">Referencia (opcional)</label>
-                    <input type="text" name="gateway_ref" class="form-control" placeholder="Número de transacción, autorización, etc.">
-                </div>
-                <div>
-                    <label class="form-label">Notas (opcional)</label>
-                    <textarea name="notes" class="form-control" rows="2" placeholder="Observaciones para la factura"></textarea>
-                </div>
-                <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
-                    <button type="button" class="btn btn--outline" data-modal-close>Cancelar</button>
-                    <button type="submit" class="btn btn--primary">Generar Factura</button>
-                </div>
-            </form>
-        `;
-
-        const modal = modals.open({
-            title: 'Generar Factura',
-            content: html,
-            size: 'md',
-            onClose: () => {}
-        });
-
-        document.getElementById('invoiceForm').addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const form = e.target;
-            const submitBtn = form.querySelector('button[type="submit"]');
-            submitBtn.disabled = true;
-            submitBtn.textContent = 'Generando...';
-
-            const formData = new FormData(form);
-            const body = {
-                appointment_id: citaId,
-                payment_method: formData.get('payment_method'),
-                gateway_ref: formData.get('gateway_ref') || null,
-                notes: formData.get('notes') || null
-            };
-
-            try {
-                const res = await api.post('/billing/invoices/from-appointment', body);
-                if (res.success && res.data) {
-                    if (alerts) alerts.success(res.data.already_exists ? 'Factura ya existía. Mostrando detalles.' : 'Factura generada exitosamente.');
-                    modals.close(modal);
-                    await mostrarFactura(res.data);
-                } else {
-                    if (alerts) alerts.error('Error al generar la factura.');
-                }
-            } catch (err) {
-                if (alerts) alerts.error(err.message || 'Error al generar la factura.');
-            } finally {
-                submitBtn.disabled = false;
-                submitBtn.textContent = 'Generar Factura';
-            }
-        });
-    }
-
-    async function mostrarFactura(invoice) {
-        const formatMoney = (cents) => {
-            return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(cents / 100);
-        };
-
-        const itemsHtml = (invoice.items || []).map(item => `
-            <tr>
-                <td>${escapeHtml(item.reference_code || '')}</td>
-                <td>${escapeHtml(item.description || '')}</td>
-                <td style="text-align:right;">${item.quantity || 1}</td>
-                <td style="text-align:right;">${formatMoney(item.unit_price_cents || 0)}</td>
-                <td style="text-align:right;">${formatMoney(item.discount_amount_cents || 0)}</td>
-                <td style="text-align:right;">${(item.tax_rate || 0) * 100}%</td>
-                <td style="text-align:right;">${formatMoney(item.tax_amount_cents || 0)}</td>
-                <td style="text-align:right;font-weight:600;">${formatMoney(item.line_total_cents || 0)}</td>
-            </tr>
-        `).join('') || '<tr><td colspan="8" class="text-center text-muted">Sin ítems</td></tr>';
-
-        const html = `
-            <div style="max-height:70vh;overflow-y:auto;">
-                <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px;padding-bottom:16px;border-bottom:1px solid var(--border-color);">
-                    <div>
-                        <h4 style="margin:0;">Factura #${escapeHtml(invoice.invoice_number || invoice.invoice_id)}</h4>
-                        <p class="text-muted" style="margin:4px 0 0;">${escapeHtml(invoice.status)} • ${new Date(invoice.created_at).toLocaleString('es-CO')}</p>
-                    </div>
-                    <span class="badge badge--${invoice.status === 'PAID' ? 'success' : invoice.status === 'PENDING' ? 'info' : 'warning'}">${escapeHtml(invoice.status)}</span>
-                </div>
-                <div style="margin-bottom:16px;font-size:0.9rem;">
-                    <div><strong>Método de pago:</strong> ${escapeHtml(invoice.payment_method)}</div>
-                    ${invoice.gateway_ref ? `<div><strong>Referencia:</strong> ${escapeHtml(invoice.gateway_ref)}</div>` : ''}
-                    ${invoice.notes ? `<div><strong>Notas:</strong> ${escapeHtml(invoice.notes)}</div>` : ''}
-                </div>
-                <table class="table" style="font-size:0.85rem;">
-                    <thead>
-                        <tr>
-                            <th>Código</th>
-                            <th>Descripción</th>
-                            <th style="text-align:right;">Cant.</th>
-                            <th style="text-align:right;">Precio</th>
-                            <th style="text-align:right;">Desc.</th>
-                            <th style="text-align:right;">IVA</th>
-                            <th style="text-align:right;">IVA $</th>
-                            <th style="text-align:right;">Total</th>
-                        </tr>
-                    </thead>
-                    <tbody>${itemsHtml}</tbody>
-                </table>
-                <div style="display:flex;justify-content:flex-end;margin-top:16px;padding-top:16px;border-top:2px solid var(--border-color);font-size:1.1rem;">
-                    <div>
-                        <div><strong>Subtotal:</strong> <span style="float:right;">${formatMoney(invoice.subtotal_cents)}</span></div>
-                        <div><strong>IVA (${(invoice.tax_rate || 0) * 100}%):</strong> <span style="float:right;">${formatMoney(invoice.tax_amount_cents)}</span></div>
-                        <div style="font-size:1.2rem;font-weight:700;margin-top:8px;"><strong>TOTAL:</strong> <span style="float:right;">${formatMoney(invoice.total_amount_cents)}</span></div>
-                    </div>
-                </div>
-            </div>
-        `;
-
-        modals.open({
-            title: 'Detalle de Factura',
-            content: html,
-            size: 'lg',
-            onClose: () => {}
-        });
-    }
-
-    // ============================================================
-// FOCUS TRAP UTILITY (Accesibilidad)
-// ============================================================
-function trapFocus(element) {
-    const focusableElements = element.querySelectorAll(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-    );
-    const firstElement = focusableElements[0];
-    const lastElement = focusableElements[focusableElements.length - 1];
-
-    function handleTab(e) {
-        if (e.key !== 'Tab') return;
-        if (e.shiftKey) {
-            if (document.activeElement === firstElement) {
-                e.preventDefault();
-                lastElement.focus();
-            }
-        } else {
-            if (document.activeElement === lastElement) {
-                e.preventDefault();
-                firstElement.focus();
-            }
-        }
-    }
-    element.addEventListener('keydown', handleTab);
-    return () => element.removeEventListener('keydown', handleTab);
-}
-
-// ============================================================
-// LIGHTBOX GLOBAL
-// ============================================================
-let lightboxState = {
-    items: [],
-    currentIndex: 0,
-    isOpen: false
-};
-
-function openLightbox(items, startIndex = 0) {
-    lightboxState.items = items;
-    lightboxState.currentIndex = startIndex;
-    lightboxState.isOpen = true;
-
-    const lightbox = document.createElement('div');
-    lightbox.className = 'lightbox';
-    lightbox.id = 'lightbox';
-    lightbox.setAttribute('role', 'dialog');
-    lightbox.setAttribute('aria-modal', 'true');
-    lightbox.setAttribute('aria-label', 'Visor de imágenes');
-    lightbox.innerHTML = `
-        <button class="lightbox__close" aria-label="Cerrar visor" title="Cerrar (Esc)">×</button>
-        <button class="lightbox__nav lightbox__nav--prev" aria-label="Anterior" title="Anterior (←)">‹</button>
-        <div class="lightbox__content"></div>
-        <button class="lightbox__nav lightbox__nav--next" aria-label="Siguiente" title="Siguiente (→)">›</button>
-        <div class="lightbox__counter" aria-live="polite"></div>
-    `;
-    document.body.appendChild(lightbox);
-    document.body.style.overflow = 'hidden';
-
-    const cleanupFocus = trapFocus(lightbox);
-    lightbox.dataset.cleanupFocus = 'true';
-
-    updateLightboxContent();
-
-    lightbox.querySelector('.lightbox__close').addEventListener('click', closeLightbox);
-    lightbox.querySelector('.lightbox__nav--prev').addEventListener('click', () => navigateLightbox(-1));
-    lightbox.querySelector('.lightbox__nav--next').addEventListener('click', () => navigateLightbox(1));
-    lightbox.addEventListener('click', (e) => { if (e.target === lightbox) closeLightbox(); });
-
-    const handleKeydown = (e) => {
-        if (e.key === 'Escape') closeLightbox();
-        else if (e.key === 'ArrowLeft') navigateLightbox(-1);
-        else if (e.key === 'ArrowRight') navigateLightbox(1);
-    };
-    lightbox.addEventListener('keydown', handleKeydown);
-    lightbox.dataset.keydownHandler = 'true';
-
-    // Focus first focusable element
-    lightbox.querySelector('.lightbox__close').focus();
-}
-
-function updateLightboxContent() {
-    const { items, currentIndex } = lightboxState;
-    const content = document.querySelector('.lightbox__content');
-    const counter = document.querySelector('.lightbox__counter');
-    if (!content || !items.length) return;
-
-    const item = items[currentIndex];
-    const isVideo = item.type === 'video';
-
-    content.innerHTML = isVideo
-        ? `<video src="${item.url}" controls style="max-width:100%;max-height:85vh;border-radius:var(--radius-md);"></video>`
-        : `<img src="${item.url}" alt="${escapeHtml(item.alt || '')}" style="max-width:100%;max-height:85vh;border-radius:var(--radius-md);">`;
-
-    if (counter) {
-        counter.textContent = `${currentIndex + 1} / ${items.length}`;
-    }
-
-    document.querySelector('.lightbox__nav--prev').style.display = currentIndex === 0 ? 'none' : 'flex';
-    document.querySelector('.lightbox__nav--next').style.display = currentIndex === items.length - 1 ? 'none' : 'flex';
-}
-
-function navigateLightbox(direction) {
-    const newIndex = lightboxState.currentIndex + direction;
-    if (newIndex >= 0 && newIndex < lightboxState.items.length) {
-        lightboxState.currentIndex = newIndex;
-        updateLightboxContent();
-    }
-}
-
-function closeLightbox() {
-    const lightbox = document.getElementById('lightbox');
-    if (!lightbox) return;
-
-    if (lightbox.dataset.cleanupFocus) {
-        // The trapFocus cleanup function would be called here if we stored it
-        // For simplicity, we just remove the element
-    }
-    if (lightbox.dataset.keydownHandler) {
-        // keydown handler removed with element
-    }
-    lightbox.remove();
-    document.body.style.overflow = '';
-    lightboxState.isOpen = false;
-}
-
-// ============================================================
-// MEDIA UPLOAD HANDLER
-// ============================================================
-async function uploadMedia(file) {
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('context', 'clinical_history');
-
-    try {
-        const res = await api.post('/media/upload', formData, { isFormData: true });
-        if (res.success && res.data) {
-            return res.data; // { media_id, url, type }
-        }
-    } catch (e) {
-        console.error('Upload failed:', e);
-    }
-    return null;
-}
-
-// ============================================================
-// HISTORIAL CLÍNICO MEJORADO (FASE 5.3)
-// ============================================================
-async function abrirHistorialClinico(citaId) {
-    if (!api) return;
-
-    // Primero buscar historial existente
-    let existingHistory = null;
-    try {
-        const res = await api.get('/clinical/history/appointment/' + citaId);
-        if (res.success && res.data) {
-            existingHistory = res.data;
-        }
-    } catch (e) {
-        // No existe o error
-    }
-
-    // Parsear fotos existentes
-    let existingFotos = [];
-    if (existingHistory?.fotos_antes_despues) {
-        try {
-            existingFotos = typeof existingHistory.fotos_antes_despues === 'string'
-                ? JSON.parse(existingHistory.fotos_antes_despues)
-                : existingHistory.fotos_antes_despues;
-        } catch (e) {
-            existingFotos = [];
-        }
-    }
-
-    const html = `
-        <form id="clinicalForm" style="display:flex;flex-direction:column;gap:20px;">
-            <input type="hidden" name="appointment_id" value="${citaId}">
-            ${existingHistory ? `<input type="hidden" name="history_id" value="${existingHistory.clinical_history_id}">` : ''}
-
-            <div>
-                <label class="form-label" for="hallazgos">Hallazgos / Diagnóstico <span aria-hidden="true">*</span></label>
-                <textarea name="hallazgos" id="hallazgos" class="form-control" rows="4" required placeholder="Describa los hallazgos clínicos, diagnóstico, observaciones físicas..." aria-required="true">${escapeHtml(existingHistory?.hallazgos || '')}</textarea>
-            </div>
-
-            <div>
-                <label class="form-label" for="plan_tratamiento">Plan de Tratamiento <span aria-hidden="true">*</span></label>
-                <textarea name="plan_tratamiento" id="plan_tratamiento" class="form-control" rows="4" required placeholder="Procedimientos recomendados, productos indicados, frecuencia, seguimiento..." aria-required="true">${escapeHtml(existingHistory?.plan_tratamiento || '')}</textarea>
-            </div>
-
-            <div>
-                <label class="form-label" for="evolucion">Evolución / Observaciones</label>
-                <textarea name="evolucion" id="evolucion" class="form-control" rows="3" placeholder="Evolución del paciente, cambios desde última visita, notas adicionales...">${escapeHtml(existingHistory?.evolucion || '')}</textarea>
-            </div>
-
-            <!-- GALERÍA DE MEDIOS -->
-            <fieldset>
-                <legend class="form-label">Fotos y Videos Antes/Después</legend>
-
-                <div class="media-gallery" id="mediaGallery" role="list" aria-label="Galería de medios clínicos">
-                    ${existingFotos.map((foto, idx) => `
-                        <div class="media-gallery-item" role="listitem" data-idx="${idx}" data-media-id="${escapeHtml(foto.media_id || '')}" data-tipo="${escapeHtml(foto.tipo || 'ANTES')}">
-                            ${foto.media_id ? `
-                                <img src="/storage/media/images/${foto.media_id}.webp" alt="${escapeHtml(foto.tipo)} - ${escapeHtml(foto.descripcion || '')}" loading="lazy">
-                            ` : `
-                                <div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:0.75rem;">${escapeHtml(foto.tipo || 'ANTES')}</div>
-                            `}
-                            <span class="media-gallery-badge media-gallery-badge--${(foto.tipo || 'ANTES').toLowerCase()}">${escapeHtml(foto.tipo || 'ANTES')}</span>
-                            <button type="button" class="media-gallery-remove" aria-label="Eliminar ${escapeHtml(foto.tipo || 'ANTES')}" title="Eliminar">×</button>
-                        </div>
-                    `).join('')}
-                </div>
-
-                <div class="media-upload-row">
-                    <button type="button" class="btn btn--outline" id="btnAddMediaCamera" aria-label="Tomar foto con cámara">
-                        <svg class="icon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="12" r="4"/></svg>
-                        <span>Cámara</span>
-                    </button>
-                    <button type="button" class="btn btn--outline" id="btnAddMediaGallery" aria-label="Seleccionar de galería">
-                        <svg class="icon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-                        <span>Galería</span>
-                    </button>
-                    <input type="file" id="mediaInputCamera" name="media_nuevas" accept="image/*,video/*" capture="environment" multiple style="display:none;" aria-label="Archivos de cámara">
-                    <input type="file" id="mediaInputGallery" name="media_nuevas" accept="image/*,video/*" multiple style="display:none;" aria-label="Archivos de galería">
-                    <select id="mediaTipoSelect" class="form-control" style="width:auto;min-width:140px;" aria-label="Tipo de medio">
-                        <option value="ANTES">📸 ANTES</option>
-                        <option value="DESPUES">✨ DESPUÉS</option>
-                    </select>
-                </div>
-
-                <p class="form-hint">Máx. 10 archivos. Fotos: JPG, PNG, WebP. Videos: MP4, WebM (máx. 50MB cada uno).</p>
-            </fieldset>
-
-            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
-                <button type="button" class="btn btn--outline" data-modal-close>Cancelar</button>
-                <button type="submit" class="btn btn--primary">${existingHistory ? 'Actualizar' : 'Guardar'}</button>
-            </div>
-        </form>
-    `;
-
-    const modal = modals.open({
-        title: existingHistory ? 'Editar Historial Clínico' : 'Nuevo Historial Clínico',
-        content: html,
-        size: 'lg',
-        fullscreenMobile: true,
-        onClose: () => {}
-    });
-
-    const modalEl = document.getElementById(modal);
-    if (modalEl) {
-        modalEl.classList.add('modal--fullscreen-mobile');
-        modalEl.querySelector('.modal__content').classList.add('modal--fullscreen-mobile');
-    }
-
-    // Focus trap para accesibilidad
-    const cleanupFocus = trapFocus(modalEl?.querySelector('.modal__content') || document.body);
-
-    // Referencias a elementos
-    const gallery = document.getElementById('mediaGallery');
-    const mediaInputCamera = document.getElementById('mediaInputCamera');
-    const mediaInputGallery = document.getElementById('mediaInputGallery');
-    const btnAddMediaCamera = document.getElementById('btnAddMediaCamera');
-    const btnAddMediaGallery = document.getElementById('btnAddMediaGallery');
-    const mediaTipoSelect = document.getElementById('mediaTipoSelect');
-
-    // Agregar medios desde input
-    function handleMediaFiles(files, tipo) {
-        Array.from(files).forEach(file => {
-            if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) return;
-            if (file.size > 50 * 1024 * 1024) {
-                alerts?.warning(`"${file.name}" excede 50MB.`);
-                return;
-            }
-
-            const reader = new FileReader();
-            reader.onload = (ev) => {
-                const idx = gallery.children.length;
-                const div = document.createElement('div');
-                div.className = 'media-gallery-item new-media';
-                div.dataset.idx = idx;
-                div.dataset.tipo = tipo;
-                div.dataset.file = ''; // Marcador para archivos nuevos
-                div.setAttribute('role', 'listitem');
-
-                const isVideo = file.type.startsWith('video/');
-                div.innerHTML = isVideo
-                    ? `<video src="${ev.target.result}" muted playsinline style="width:100%;height:100%;object-fit:cover;"></video>`
-                    : `<img src="${ev.target.result}" alt="${escapeHtml(tipo)}" style="width:100%;height:100%;object-fit:cover;">`;
-                div.innerHTML += `
-                    <span class="media-gallery-badge media-gallery-badge--${tipo.toLowerCase()}">${escapeHtml(tipo)}</span>
-                    <button type="button" class="media-gallery-remove" aria-label="Eliminar ${escapeHtml(tipo)}" title="Eliminar">×</button>
-                `;
-                gallery.appendChild(div);
-
-                // Guardar referencia al archivo para upload posterior
-                div._file = file;
-                div._tipo = tipo;
-            };
-            reader.readAsDataURL(file);
-        });
-    }
-
-    btnAddMediaCamera?.addEventListener('click', () => mediaInputCamera.click());
-    btnAddMediaGallery?.addEventListener('click', () => mediaInputGallery.click());
-
-    mediaInputCamera?.addEventListener('change', (e) => {
-        handleMediaFiles(e.target.files, mediaTipoSelect.value);
-        e.target.value = '';
-    });
-
-    mediaInputGallery?.addEventListener('change', (e) => {
-        handleMediaFiles(e.target.files, mediaTipoSelect.value);
-        e.target.value = '';
-    });
-
-    // Cambiar tipo en items existentes
-    gallery?.addEventListener('click', (e) => {
-        const badge = e.target.closest('.media-gallery-badge');
-        if (badge) {
-            const item = badge.closest('.media-gallery-item');
-            const currentTipo = item.dataset.tipo;
-            const newTipo = currentTipo === 'ANTES' ? 'DESPUES' : 'ANTES';
-            item.dataset.tipo = newTipo;
-            badge.className = `media-gallery-badge media-gallery-badge--${newTipo.toLowerCase()}`;
-            badge.textContent = newTipo;
-        }
-
-        // Eliminar item
-        if (e.target.classList.contains('media-gallery-remove')) {
-            e.target.closest('.media-gallery-item').remove();
-        }
-
-        // Abrir lightbox al click en imagen/video
-        const item = e.target.closest('.media-gallery-item');
-        if (item && !e.target.classList.contains('media-gallery-remove') && !e.target.classList.contains('media-gallery-badge')) {
-            openLightboxFromGallery(item);
-        }
-    });
-
-    function openLightboxFromGallery(clickedItem) {
-        const items = Array.from(gallery.querySelectorAll('.media-gallery-item')).map((el, idx) => {
-            const tipo = el.dataset.tipo;
-            const isVideo = el.querySelector('video') !== null;
-            const mediaEl = el.querySelector('img, video');
-            return {
-                url: mediaEl?.src || '',
-                type: isVideo ? 'video' : 'image',
-                alt: `${tipo} - ${el.dataset.descripcion || ''}`,
-                mediaId: el.dataset.mediaId,
-                originalIndex: idx
-            };
-        });
-        const startIndex = items.findIndex(i => i.originalIndex === parseInt(clickedItem.dataset.idx, 10));
-        openLightbox(items, Math.max(0, startIndex));
-    }
-
-    // Submit form
-    document.getElementById('clinicalForm')?.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const form = e.target;
-        const submitBtn = form.querySelector('button[type="submit"]');
-        submitBtn.disabled = true;
-        submitBtn.textContent = 'Guardando...';
-
-        const formData = new FormData(form);
-
-        // Subir archivos nuevos primero
-        const newMediaItems = Array.from(gallery.querySelectorAll('.media-gallery-item.new-media'));
-        const uploadedMedia = [];
-
-        for (const item of newMediaItems) {
-            if (item._file) {
-                const result = await uploadMedia(item._file);
-                if (result) {
-                    uploadedMedia.push({
-                        media_id: result.media_id,
-                        tipo: item._tipo,
-                        descripcion: '',
-                        fecha: new Date().toISOString().split('T')[0]
-                    });
-                }
-            }
-        }
-
-        // Preparar fotos_antes_despues finales
-        const allItems = Array.from(gallery.querySelectorAll('.media-gallery-item'));
-        const fotosData = [];
-
-        for (const item of allItems) {
-            if (item.classList.contains('new-media')) {
-                // Ya subidos arriba
-                const uploaded = uploadedMedia.find(u => u.tipo === item._tipo && !u._used);
-                if (uploaded) {
-                    uploaded._used = true;
-                    fotosData.push(uploaded);
-                }
-            } else {
-                // Existentes - mantener media_id
-                fotosData.push({
-                    media_id: item.dataset.mediaId,
-                    tipo: item.dataset.tipo,
-                    descripcion: '',
-                    fecha: new Date().toISOString().split('T')[0]
-                });
-            }
-        }
-
-        const body = {
-            appointment_id: citaId,
-            hallazgos: formData.get('hallazgos'),
-            plan_tratamiento: formData.get('plan_tratamiento'),
-            evolucion: formData.get('evolucion') || '',
-            fotos_antes_despues: fotosData
-        };
-
-        if (existingHistory) {
-            body.history_id = existingHistory.clinical_history_id;
-        }
-
-        try {
-            const endpoint = existingHistory ? '/clinical/history/' + existingHistory.clinical_history_id : '/clinical/history';
-            const method = existingHistory ? 'put' : 'post';
-            const res = await api[method](endpoint, body);
-            if (res.success) {
-                if (alerts) alerts.success(existingHistory ? 'Historial clínico actualizado.' : 'Historial clínico guardado.');
-                modals.close(modal);
-                cleanupFocus();
-            } else {
-                if (alerts) alerts.error('Error al guardar el historial clínico.');
-            }
-        } catch (err) {
-            if (alerts) alerts.error(err.message || 'Error al guardar el historial clínico.');
-        } finally {
-            submitBtn.disabled = false;
-            submitBtn.textContent = existingHistory ? 'Actualizar' : 'Guardar';
-        }
-    });
-}
-
-    // --- Agregar Servicio Durante Cita ---
-    async function agregarServicio(citaId) {
-        if (!api || !modals) return;
-
-        // Obtener servicios disponibles
-        let servicios = [];
-        try {
-            const res = await api.get('/catalog/services');
-            if (res.success && res.data) servicios = res.data;
-        } catch (e) {}
-
-        const html = `
-            <form id="addServiceForm" style="display:flex;flex-direction:column;gap:16px;">
-                <input type="hidden" name="appointment_id" value="${citaId}">
-
-                <div>
-                    <label class="form-label">Servicio *</label>
-                    <select name="service_id" class="form-control" required>
-                        <option value="">Seleccionar servicio...</option>
-                        ${servicios.map(s => `<option value="${s.service_id}">${escapeHtml(s.name)} - ${new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',minimumFractionDigits:0}).format((s.base_price_cents||0)/100)}</option>`).join('')}
-                    </select>
-                </div>
-
-                <div>
-                    <label class="form-label">Especialista *</label>
-                    <select name="professional_profile_id" class="form-control" required>
-                        <option value="">Seleccionar especialista...</option>
-                    </select>
-                </div>
-
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-                    <div>
-                        <label class="form-label">Precio Acordado (COP) *</label>
-                        <input type="number" name="agreed_price_cents" class="form-control" required min="0" step="100" placeholder="0">
-                    </div>
-                    <div>
-                        <label class="form-label">Duración (min) *</label>
-                        <input type="number" name="duration_minutes" class="form-control" required min="1" placeholder="30">
-                    </div>
-                </div>
-
-                <div>
-                    <label class="form-label">Notas</label>
-                    <textarea name="notes" class="form-control" rows="2" placeholder="Observaciones del servicio extra"></textarea>
-                </div>
-
-                <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
-                    <button type="button" class="btn btn--outline" data-modal-close>Cancelar</button>
-                    <button type="submit" class="btn btn--primary">Agregar Servicio</button>
-                </div>
-            </form>
-        `;
-
-        const modal = modals.open({
-            title: 'Agregar Servicio Durante Cita',
-            content: html,
-            size: 'md',
-            onClose: () => {}
-        });
-
-        // Cargar especialistas al cambiar servicio
-        document.querySelector('select[name="service_id"]').addEventListener('change', async (e) => {
-            const serviceId = e.target.value;
-            const profSelect = document.querySelector('select[name="professional_profile_id"]');
-            profSelect.innerHTML = '<option value="">Cargando...</option>';
-            if (!serviceId) {
-                profSelect.innerHTML = '<option value="">Seleccionar especialista...</option>';
-                return;
-            }
-            try {
-                const res = await api.get('/catalog/services/' + serviceId + '/professionals');
-                if (res.success && res.data) {
-                    profSelect.innerHTML = '<option value="">Seleccionar especialista...</option>' +
-                        res.data.map(p => `<option value="${p.professional_profile_id}">${escapeHtml(p.full_name)} (${escapeHtml(p.specialty || 'General')})</option>`).join('');
-                }
-            } catch (err) {
-                profSelect.innerHTML = '<option value="">Error al cargar</option>';
-            }
-        });
-
-        document.getElementById('addServiceForm').addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const form = e.target;
-            const submitBtn = form.querySelector('button[type="submit"]');
-            submitBtn.disabled = true;
-            submitBtn.textContent = 'Agregando...';
-
-            const formData = new FormData(form);
-            const body = {
-                appointment_id: citaId,
-                service_id: parseInt(formData.get('service_id'), 10),
-                professional_profile_id: parseInt(formData.get('professional_profile_id'), 10),
-                agreed_price_cents: parseInt(formData.get('agreed_price_cents'), 10),
-                duration_minutes: parseInt(formData.get('duration_minutes'), 10),
-                notes: formData.get('notes') || ''
-            };
-
-            try {
-                const res = await api.post('/booking/appointments/' + citaId + '/services', body);
-                if (res.success) {
-                    if (alerts) alerts.success('Servicio agregado a la cita.');
-                    modals.close(modal);
-                    await cargarCitasPorFecha();
-                } else {
-                    if (alerts) alerts.error('Error al agregar el servicio.');
-                }
-            } catch (err) {
-                if (alerts) alerts.error(err.message || 'Error al agregar el servicio.');
-            } finally {
-                submitBtn.disabled = false;
-                submitBtn.textContent = 'Agregar Servicio';
-            }
-        });
-    }
-
-    // --- Agregar Producto Durante Cita ---
-    async function agregarProducto(citaId) {
-        if (!api || !modals) return;
-
-        // Obtener productos disponibles
-        let productos = [];
-        try {
-            const res = await api.get('/catalog/products');
-            if (res.success && res.data) productos = res.data;
-        } catch (e) {}
-
-        const html = `
-            <form id="addProductForm" style="display:flex;flex-direction:column;gap:16px;">
-                <input type="hidden" name="appointment_id" value="${citaId}">
-
-                <div>
-                    <label class="form-label">Producto *</label>
-                    <select name="product_id" class="form-control" required>
-                        <option value="">Seleccionar producto...</option>
-                        ${productos.map(p => `<option value="${p.product_id}">${escapeHtml(p.name)} - ${new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',minimumFractionDigits:0}).format((p.sale_price_cents||0)/100)} (Stock: ${p.stock_quantity || 0})</option>`).join('')}
-                    </select>
-                </div>
-
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-                    <div>
-                        <label class="form-label">Cantidad *</label>
-                        <input type="number" name="quantity" class="form-control" required min="1" value="1">
-                    </div>
-                    <div>
-                        <label class="form-label">Precio Unitario (COP) *</label>
-                        <input type="number" name="unit_price_cents" class="form-control" required min="0" step="100" placeholder="0">
-                    </div>
-                </div>
-
-                <div>
-                    <label class="form-label">Notas</label>
-                    <textarea name="notes" class="form-control" rows="2" placeholder="Observaciones del producto"></textarea>
-                </div>
-
-                <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
-                    <button type="button" class="btn btn--outline" data-modal-close>Cancelar</button>
-                    <button type="submit" class="btn btn--primary">Agregar Producto</button>
-                </div>
-            </form>
-        `;
-
-        const modal = modals.open({
-            title: 'Agregar Producto Durante Cita',
-            content: html,
-            size: 'md',
-            onClose: () => {}
-        });
-
-        // Auto-llenar precio al seleccionar producto
-        document.querySelector('select[name="product_id"]').addEventListener('change', (e) => {
-            const option = e.target.selectedOptions[0];
-            if (option && option.dataset.price) {
-                document.querySelector('input[name="unit_price_cents"]').value = option.dataset.price;
-            }
-        });
-
-        document.getElementById('addProductForm').addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const form = e.target;
-            const submitBtn = form.querySelector('button[type="submit"]');
-            submitBtn.disabled = true;
-            submitBtn.textContent = 'Agregando...';
-
-            const formData = new FormData(form);
-            const body = {
-                appointment_id: citaId,
-                product_id: parseInt(formData.get('product_id'), 10),
-                quantity: parseFloat(formData.get('quantity')),
-                unit_price_cents: parseInt(formData.get('unit_price_cents'), 10),
-                notes: formData.get('notes') || ''
-            };
-
-            try {
-                const res = await api.post('/booking/appointments/' + citaId + '/products', body);
-                if (res.success) {
-                    if (alerts) alerts.success('Producto agregado a la cita.');
-                    modals.close(modal);
-                    await cargarCitasPorFecha();
-                } else {
-                    if (alerts) alerts.error('Error al agregar el producto.');
-                }
-            } catch (err) {
-                if (alerts) alerts.error(err.message || 'Error al agregar el producto.');
-            } finally {
-                submitBtn.disabled = false;
-                submitBtn.textContent = 'Agregar Producto';
-            }
-        });
-    }
-
-    function escapeHtml(str) {
-        if (!str) return '';
-        const div = document.createElement('div');
-        div.textContent = str;
-        return div.innerHTML;
-    }
-
-    // ============================================================
-// FASE 5.5 - MODAL BUSCADOR DE SERVICIOS (AUTOCOMPLETAR)
-// ============================================================
-let serviceSearchDebounceTimer = null;
-const SERVICE_SEARCH_DEBOUNCE_MS = 300;
-
-async function abrirBuscadorServicios(citaId) {
-    if (!api || !modals) return;
-
-    const html = `
-        <form id="serviceSearchForm" style="display:flex;flex-direction:column;gap:16px;">
-            <input type="hidden" name="appointment_id" value="${citaId}">
-
-            <div>
-                <label class="form-label" for="serviceSearchInput">Buscar Servicio</label>
-                <div class="search-input-wrapper" style="position:relative;">
-                    <svg class="search-icon" aria-hidden="true" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);width:20px;height:20px;color:var(--text-muted);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-                    <input type="search" id="serviceSearchInput" name="service_query" class="form-control" placeholder="Escriba para buscar servicios..." autocomplete="off" aria-autocomplete="list" aria-controls="serviceResults" style="padding-left:44px;" required>
-                </div>
-                <p class="form-hint">Mínimo 2 caracteres. Resultados: servicios activos.</p>
-            </div>
-
-            <div id="serviceResults" class="search-results" role="listbox" aria-label="Resultados de búsqueda de servicios" style="max-height:300px;overflow-y:auto;border:1px solid var(--border-color);border-radius:var(--radius-md);display:none;">
-                <div class="search-results-empty" style="padding:24px;text-align:center;color:var(--text-muted);">Escriba para buscar servicios...</div>
-            </div>
-
-            <div id="serviceSelected" style="display:none;padding:16px;background:var(--bg-tertiary);border-radius:var(--radius-md);border:1px solid var(--border-color);">
-                <h4 style="margin:0 0 12px 0;font-size:0.9rem;">Servicio Seleccionado</h4>
-                <div id="serviceSelectedDetails" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;"></div>
-                <div style="display:flex;gap:8px;justify-content:flex-end;">
-                    <button type="button" class="btn btn--outline btn--sm" id="btnChangeService">Cambiar</button>
-                    <button type="button" class="btn btn--primary btn--sm" id="btnConfirmService">Confirmar y Agregar</button>
-                </div>
-            </div>
-
-            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
-                <button type="button" class="btn btn--outline" data-modal-close>Cancelar</button>
-            </div>
-        </form>
-    `;
-
-    const modal = modals.open({
-        title: 'Agregar Servicio a Cita',
-        content: html,
-        size: 'lg',
-        fullscreenMobile: true,
-        onClose: () => {}
-    });
-
-    const modalEl = document.getElementById(modal);
-    if (modalEl) {
-        modalEl.classList.add('modal--fullscreen-mobile');
-    }
-
-    const cleanupFocus = trapFocus(modalEl?.querySelector('.modal__content') || document.body);
-
-    const searchInput = document.getElementById('serviceSearchInput');
-    const resultsContainer = document.getElementById('serviceResults');
-    const selectedContainer = document.getElementById('serviceSelected');
-    const selectedDetails = document.getElementById('serviceSelectedDetails');
-    const btnChangeService = document.getElementById('btnChangeService');
-    const btnConfirmService = document.getElementById('btnConfirmService');
-
-    let selectedService = null;
-
-    // Debounced search
-    searchInput?.addEventListener('input', (e) => {
-        clearTimeout(serviceSearchDebounceTimer);
-        const query = e.target.value.trim();
-
-        if (query.length < 2) {
-            resultsContainer.style.display = 'none';
-            resultsContainer.innerHTML = '<div class="search-results-empty" style="padding:24px;text-align:center;color:var(--text-muted);">Escriba al menos 2 caracteres...</div>';
-            return;
-        }
-
-        resultsContainer.style.display = 'block';
-        resultsContainer.innerHTML = '<div class="search-results-loading" style="padding:24px;text-align:center;color:var(--text-muted);">Buscando...</div>';
-
-        serviceSearchDebounceTimer = setTimeout(async () => {
-            try {
-                const res = await api.get(`/catalog/services?q=${encodeURIComponent(query)}&active=1`);
-                if (res.success && res.data && res.data.length > 0) {
-                    resultsContainer.innerHTML = res.data.map(service => `
-                        <button type="button" class="search-result-item" role="option" data-service='${escapeHtml(JSON.stringify(service))}' style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--border-color);background:transparent;border:none;width:100%;text-align:left;cursor:pointer;min-height:48px;transition:background 0.15s;">
-                            <div>
-                                <div style="font-weight:500;color:var(--text-primary);">${escapeHtml(service.name)}</div>
-                                <div style="font-size:0.8rem;color:var(--text-muted);">${escapeHtml(service.category_name || 'Sin categoría')}</div>
-                            </div>
-                            <div style="text-align:right;">
-                                <div style="font-weight:600;color:var(--primary);">${new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',minimumFractionDigits:0}).format((service.price_cents||0)/100)}</div>
-                                <div style="font-size:0.7rem;color:var(--text-muted);">${service.duration_min || 0} min</div>
-                            </div>
-                        </button>
-                    `).join('');
-                } else {
-                    resultsContainer.innerHTML = '<div class="search-results-empty" style="padding:24px;text-align:center;color:var(--text-muted);">No se encontraron servicios.</div>';
-                }
-            } catch (err) {
-                resultsContainer.innerHTML = '<div class="search-results-empty" style="padding:24px;text-align:center;color:var(--error);">Error al buscar servicios.</div>';
-            }
-        }, SERVICE_SEARCH_DEBOUNCE_MS);
-    });
-
-    // Delegación de click en resultados
-    resultsContainer?.addEventListener('click', (e) => {
-        const item = e.target.closest('.search-result-item');
-        if (!item) return;
-
-        selectedService = JSON.parse(item.dataset.service);
-        searchInput.value = selectedService.name;
-        resultsContainer.style.display = 'none';
-        selectedContainer.style.display = 'block';
-
-        selectedDetails.innerHTML = `
-            <div>
-                <div style="font-weight:500;">${escapeHtml(selectedService.name)}</div>
-                <div style="font-size:0.8rem;color:var(--text-muted);">${escapeHtml(selectedService.category_name || 'Sin categoría')} · ${selectedService.duration_min || 0} min</div>
-            </div>
-            <div style="font-weight:600;color:var(--primary);font-size:1.1rem;">${new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',minimumFractionDigits:0}).format((selectedService.price_cents||0)/100)}</div>
-        `;
-    });
-
-    // Cambiar servicio
-    btnChangeService?.addEventListener('click', () => {
-        selectedService = null;
-        searchInput.value = '';
-        selectedContainer.style.display = 'none';
-        resultsContainer.style.display = 'none';
-        searchInput.focus();
-    });
-
-    // Confirmar y agregar servicio
-    btnConfirmService?.addEventListener('click', async () => {
-        if (!selectedService) return;
-
-        btnConfirmService.disabled = true;
-        btnConfirmService.textContent = 'Agregando...';
-
-        try {
-            const res = await api.post('/booking/appointments/' + citaId + '/services', {
-                appointment_id: citaId,
-                service_id: selectedService.service_id,
-                unit_price_cents: selectedService.price_cents || 0,
-                notes: ''
-            });
-
-            if (res.success) {
-                if (alerts) alerts.success('Servicio agregado a la cita.');
-                modals.close(modal);
-                await cargarCitasPorFecha();
-            } else {
-                if (alerts) alerts.error('Error al agregar el servicio.');
-            }
-        } catch (err) {
-            if (alerts) alerts.error(err.message || 'Error al agregar el servicio.');
-        } finally {
-            btnConfirmService.disabled = false;
-            btnConfirmService.textContent = 'Confirmar y Agregar';
-        }
-    });
-
-    // Focus inicial
-    setTimeout(() => searchInput?.focus(), 100);
-}
-
-// ============================================================
-// FASE 5.6 - MODAL BUSCADOR DE PRODUCTOS (CON STOCK)
-// ============================================================
-let productSearchDebounceTimer = null;
-const PRODUCT_SEARCH_DEBOUNCE_MS = 300;
-
-async function abrirBuscadorProductos(citaId) {
-    if (!api || !modals) return;
-
-    const html = `
-        <form id="productSearchForm" style="display:flex;flex-direction:column;gap:16px;">
-            <input type="hidden" name="appointment_id" value="${citaId}">
-
-            <div>
-                <label class="form-label" for="productSearchInput">Buscar Producto</label>
-                <div class="search-input-wrapper" style="position:relative;">
-                    <svg class="search-icon" aria-hidden="true" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);width:20px;height:20px;color:var(--text-muted);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-                    <input type="search" id="productSearchInput" name="product_query" class="form-control" placeholder="Escriba para buscar productos..." autocomplete="off" aria-autocomplete="list" aria-controls="productResults" style="padding-left:44px;" required>
-                </div>
-                <p class="form-hint">Mínimo 2 caracteres. Resultados: productos activos con stock > 0.</p>
-            </div>
-
-            <div id="productResults" class="search-results" role="listbox" aria-label="Resultados de búsqueda de productos" style="max-height:300px;overflow-y:auto;border:1px solid var(--border-color);border-radius:var(--radius-md);display:none;">
-                <div class="search-results-empty" style="padding:24px;text-align:center;color:var(--text-muted);">Escriba para buscar productos...</div>
-            </div>
-
-            <div id="productSelected" style="display:none;padding:16px;background:var(--bg-tertiary);border-radius:var(--radius-md);border:1px solid var(--border-color);">
-                <h4 style="margin:0 0 12px 0;font-size:0.9rem;">Producto Seleccionado</h4>
-                <div id="productSelectedDetails" style="margin-bottom:12px;"></div>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
-                    <div>
-                        <label class="form-label" for="productQuantity">Cantidad *</label>
-                        <input type="number" id="productQuantity" name="quantity" class="form-control" required min="1" value="1" style="min-height:44px;">
-                    </div>
-                    <div>
-                        <label class="form-label" for="productUnitPrice">Precio Unitario (COP) *</label>
-                        <input type="number" id="productUnitPrice" name="unit_price_cents" class="form-control" required min="0" step="100" placeholder="0" style="min-height:44px;">
-                    </div>
-                </div>
-                <div style="display:flex;gap:8px;justify-content:flex-end;">
-                    <button type="button" class="btn btn--outline btn--sm" id="btnChangeProduct">Cambiar</button>
-                    <button type="button" class="btn btn--primary btn--sm" id="btnConfirmProduct">Confirmar y Agregar</button>
-                </div>
-            </div>
-
-            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
-                <button type="button" class="btn btn--outline" data-modal-close>Cancelar</button>
-            </div>
-        </form>
-    `;
-
-    const modal = modals.open({
-        title: 'Agregar Producto a Cita',
-        content: html,
-        size: 'lg',
-        fullscreenMobile: true,
-        onClose: () => {}
-    });
-
-    const modalEl = document.getElementById(modal);
-    if (modalEl) {
-        modalEl.classList.add('modal--fullscreen-mobile');
-    }
-
-    const cleanupFocus = trapFocus(modalEl?.querySelector('.modal__content') || document.body);
-
-    const searchInput = document.getElementById('productSearchInput');
-    const resultsContainer = document.getElementById('productResults');
-    const selectedContainer = document.getElementById('productSelected');
-    const selectedDetails = document.getElementById('productSelectedDetails');
-    const quantityInput = document.getElementById('productQuantity');
-    const unitPriceInput = document.getElementById('productUnitPrice');
-    const btnChangeProduct = document.getElementById('btnChangeProduct');
-    const btnConfirmProduct = document.getElementById('btnConfirmProduct');
-
-    let selectedProduct = null;
-
-    // Debounced search
-    searchInput?.addEventListener('input', (e) => {
-        clearTimeout(productSearchDebounceTimer);
-        const query = e.target.value.trim();
-
-        if (query.length < 2) {
-            resultsContainer.style.display = 'none';
-            resultsContainer.innerHTML = '<div class="search-results-empty" style="padding:24px;text-align:center;color:var(--text-muted);">Escriba al menos 2 caracteres...</div>';
-            return;
-        }
-
-        resultsContainer.style.display = 'block';
-        resultsContainer.innerHTML = '<div class="search-results-loading" style="padding:24px;text-align:center;color:var(--text-muted);">Buscando...</div>';
-
-        productSearchDebounceTimer = setTimeout(async () => {
-            try {
-                const res = await api.get(`/catalog/products?q=${encodeURIComponent(query)}&active=1&stock_gt=0`);
-                if (res.success && res.data && res.data.length > 0) {
-                    resultsContainer.innerHTML = res.data.map(product => `
-                        <button type="button" class="search-result-item" role="option" data-product='${escapeHtml(JSON.stringify(product))}' style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--border-color);background:transparent;border:none;width:100%;text-align:left;cursor:pointer;min-height:48px;transition:background 0.15s;">
-                            <div>
-                                <div style="font-weight:500;color:var(--text-primary);">${escapeHtml(product.name)}</div>
-                                <div style="font-size:0.8rem;color:var(--text-muted);">${escapeHtml(product.category_name || 'Sin categoría')} · Stock: ${product.stock_quantity || 0}</div>
-                            </div>
-                            <div style="text-align:right;">
-                                <div style="font-weight:600;color:var(--primary);">${new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',minimumFractionDigits:0}).format((product.sale_price_cents||0)/100)}</div>
-                                <div style="font-size:0.7rem;color:var(--success);">${product.stock_quantity || 0} disponibles</div>
-                            </div>
-                        </button>
-                    `).join('');
-                } else {
-                    resultsContainer.innerHTML = '<div class="search-results-empty" style="padding:24px;text-align:center;color:var(--text-muted);">No se encontraron productos con stock.</div>';
-                }
-            } catch (err) {
-                resultsContainer.innerHTML = '<div class="search-results-empty" style="padding:24px;text-align:center;color:var(--error);">Error al buscar productos.</div>';
-            }
-        }, PRODUCT_SEARCH_DEBOUNCE_MS);
-    });
-
-    // Delegación de click en resultados
-    resultsContainer?.addEventListener('click', (e) => {
-        const item = e.target.closest('.search-result-item');
-        if (!item) return;
-
-        selectedProduct = JSON.parse(item.dataset.product);
-        searchInput.value = selectedProduct.name;
-        resultsContainer.style.display = 'none';
-        selectedContainer.style.display = 'block';
-
-        quantityInput.max = selectedProduct.stock_quantity || 999;
-        quantityInput.value = 1;
-        unitPriceInput.value = selectedProduct.sale_price_cents || 0;
-
-        selectedDetails.innerHTML = `
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;">
-                <div>
-                    <div style="font-weight:500;">${escapeHtml(selectedProduct.name)}</div>
-                    <div style="font-size:0.8rem;color:var(--text-muted);">${escapeHtml(selectedProduct.category_name || 'Sin categoría')}</div>
-                </div>
-                <div style="text-align:right;">
-                    <div style="font-weight:600;color:var(--primary);font-size:1.1rem;">${new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',minimumFractionDigits:0}).format((selectedProduct.sale_price_cents||0)/100)}</div>
-                    <div style="font-size:0.75rem;color:var(--success);">Stock: ${selectedProduct.stock_quantity || 0}</div>
-                </div>
-            </div>
-        `;
-    });
-
-    // Cambiar producto
-    btnChangeProduct?.addEventListener('click', () => {
-        selectedProduct = null;
-        searchInput.value = '';
-        selectedContainer.style.display = 'none';
-        resultsContainer.style.display = 'none';
-        searchInput.focus();
-    });
-
-    // Confirmar y agregar producto
-    btnConfirmProduct?.addEventListener('click', async () => {
-        if (!selectedProduct) return;
-
-        const quantity = parseInt(quantityInput.value, 10);
-        const unitPrice = parseInt(unitPriceInput.value, 10);
-
-        if (quantity < 1 || quantity > (selectedProduct.stock_quantity || 999)) {
-            if (alerts) alerts.error(`Cantidad inválida. Stock disponible: ${selectedProduct.stock_quantity || 0}`);
-            return;
-        }
-        if (unitPrice < 0) {
-            if (alerts) alerts.error('Precio inválido.');
-            return;
-        }
-
-        btnConfirmProduct.disabled = true;
-        btnConfirmProduct.textContent = 'Agregando...';
-
-        try {
-            const res = await api.post('/booking/appointments/' + citaId + '/products', {
-                appointment_id: citaId,
-                product_id: selectedProduct.product_id,
-                quantity: quantity,
-                unit_price_cents: unitPrice,
-                notes: ''
-            });
-
-            if (res.success) {
-                if (alerts) alerts.success('Producto agregado a la cita.');
-                modals.close(modal);
-                await cargarCitasPorFecha();
-            } else {
-                if (alerts) alerts.error('Error al agregar el producto.');
-            }
-        } catch (err) {
-            if (alerts) alerts.error(err.message || 'Error al agregar el producto.');
-        } finally {
-            btnConfirmProduct.disabled = false;
-            btnConfirmProduct.textContent = 'Confirmar y Agregar';
-        }
-    });
-
-    // Focus inicial
-    setTimeout(() => searchInput?.focus(), 100);
-}
-
-// ============================================================
-// ACTUALIZAR INDICADORES (FASE 5.8)
-// ============================================================
-function actualizarIndicadores() {
-    if (!citas || !Array.isArray(citas)) {
-        document.getElementById('totalHoy').textContent = '0';
-        document.getElementById('enAtencion').textContent = '0';
-        document.getElementById('completadas').textContent = '0';
-        document.getElementById('noAsistieron').textContent = '0';
-        return;
-    }
-
-    const total = citas.length;
-    const enAtencion = citas.filter(c => c.status_code === 'IN_PROGRESS').length;
-    const completadas = citas.filter(c => c.status_code === 'COMPLETED').length;
-    const noAsistieron = citas.filter(c => c.status_code === 'NO_SHOW').length;
-
-    document.getElementById('totalHoy').textContent = total;
-    document.getElementById('enAtencion').textContent = enAtencion;
-    document.getElementById('completadas').textContent = completadas;
-    document.getElementById('noAsistieron').textContent = noAsistieron;
-
-    // Actualizar badge en header si existe
-    const enAtencionBadge = document.getElementById('enAtencionBadge');
-    if (enAtencionBadge) {
-        enAtencionBadge.textContent = enAtencion;
-        enAtencionBadge.style.display = enAtencion > 0 ? 'inline-flex' : 'none';
-    }
-}
-
-// ============================================================
-// FASE 5.7 - MODAL SELECTOR MÉTODO DE PAGO MEJORADO
-// ============================================================
-async function abrirModalPago(citaId, montoTotal) {
-    if (!modals) return null;
-
-    const html = `
-        <form id="paymentMethodForm" style="display:flex;flex-direction:column;gap:16px;">
-            <input type="hidden" name="appointment_id" value="${citaId}">
-
-            <div style="padding:16px;background:var(--bg-tertiary);border-radius:var(--radius-lg);border:1px solid var(--border-color);">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                    <span style="font-weight:600;font-size:1.1rem;">Total a Pagar</span>
-                </div>
-                <div style="font-size:2rem;font-weight:700;color:var(--primary);text-align:center;">
-                    ${new Intl.NumberFormat('es-CO', {style:'currency',currency:'COP',minimumFractionDigits:0}).format(montoTotal / 100)}
-                </div>
-            </div>
-
-            <legend class="form-label" style="margin-bottom:8px;">Seleccionar Método de Pago</legend>
-
-            <div class="payment-method-selector" id="paymentOptions" role="radiogroup" aria-label="Métodos de pago">
-                <label class="payment-method-option" data-method="CASH">
-                    <input type="radio" name="payment_method" value="CASH" required aria-label="Efectivo">
-                    <span class="payment-method-icon" aria-hidden="true">💵</span>
-                    <div class="payment-method-info">
-                        <div class="payment-method-label">Efectivo</div>
-                        <div class="payment-method-desc">Pago en efectivo en caja</div>
-                    </div>
-                    <span class="payment-method-check" aria-hidden="true"></span>
-                </label>
-
-                <label class="payment-method-option" data-method="CARD">
-                    <input type="radio" name="payment_method" value="CARD" aria-label="Tarjeta Crédito/Débito">
-                    <span class="payment-method-icon" aria-hidden="true">💳</span>
-                    <div class="payment-method-info">
-                        <div class="payment-method-label">Tarjeta Crédito/Débito</div>
-                        <div class="payment-method-desc">POS terminal - Terminal de pago</div>
-                    </div>
-                    <span class="payment-method-check" aria-hidden="true"></span>
-                </label>
-
-                <label class="payment-method-option" data-method="TRANSFER">
-                    <input type="radio" name="payment_method" value="TRANSFER" aria-label="Transferencia Bancaria">
-                    <span class="payment-method-icon" aria-hidden="true">🏦</span>
-                    <div class="payment-method-info">
-                        <div class="payment-method-label">Transferencia Bancaria</div>
-                        <div class="payment-method-desc">Nequi, Daviplata, transferencia interbancaria</div>
-                    </div>
-                    <span class="payment-method-check" aria-hidden="true"></span>
-                </label>
-
-                <label class="payment-method-option payment-method-mixto" data-method="MIXTO">
-                    <input type="radio" name="payment_method" value="MIXTO" aria-label="Pago Mixto">
-                    <span class="payment-method-icon" aria-hidden="true">🔀</span>
-                    <div class="payment-method-info">
-                        <div class="payment-method-label">Pago Mixto</div>
-                        <div class="payment-method-desc">Combinar múltiples métodos de pago</div>
-                    </div>
-                    <span class="payment-method-check" aria-hidden="true"></span>
-                    <div class="mixto-details" id="mixtoDetails" style="display:none;">
-                        <div class="mixto-row">
-                            <div>
-                                <label class="form-label" for="mixtoCash">Efectivo (COP)</label>
-                                <input type="number" id="mixtoCash" name="mixto_cash" class="form-control" min="0" step="100" placeholder="0" style="min-height:44px;">
-                            </div>
-                            <div>
-                                <label class="form-label" for="mixtoCard">Tarjeta (COP)</label>
-                                <input type="number" id="mixtoCard" name="mixto_card" class="form-control" min="0" step="100" placeholder="0" style="min-height:44px;">
-                            </div>
-                        </div>
-                        <div class="mixto-row">
-                            <div>
-                                <label class="form-label" for="mixtoTransfer">Transferencia (COP)</label>
-                                <input type="number" id="mixtoTransfer" name="mixto_transfer" class="form-control" min="0" step="100" placeholder="0" style="min-height:44px;">
-                            </div>
-                            <div>
-                                <label class="form-label" for="mixtoOther">Otro (COP)</label>
-                                <input type="number" id="mixtoOther" name="mixto_other" class="form-control" min="0" step="100" placeholder="0" style="min-height:44px;">
-                            </div>
-                        </div>
-                        <div style="margin-top:12px;padding:12px;background:var(--bg-input);border-radius:var(--radius-md);font-size:0.85rem;">
-                            <div><strong>Total Mixto:</strong> <span id="mixtoTotal">0</span> COP</div>
-                            <div><strong>Faltante:</strong> <span id="mixtoRemaining" style="color:var(--error);">${new Intl.NumberFormat('es-CO', {minimumFractionDigits:0}).format(montoTotal)}</span> COP</div>
-                        </div>
-                    </div>
-                </label>
-            </div>
-
-            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
-                <button type="button" class="btn btn--outline" data-modal-close>Cancelar</button>
-                <button type="submit" class="btn btn--primary" id="btnConfirmPayment">Confirmar y Generar Factura</button>
-            </div>
-        </form>
-    `;
-
-    const modal = modals.open({
-        title: 'Método de Pago y Facturación',
-        content: html,
-        size: 'lg',
-        fullscreenMobile: true,
-        onClose: () => {}
-    });
-
-    const modalEl = document.getElementById(modal);
-    if (modalEl) {
-        modalEl.classList.add('modal--fullscreen-mobile');
-    }
-
-    const cleanupFocus = trapFocus(modalEl?.querySelector('.modal__content') || document.body);
-
-    const form = document.getElementById('paymentMethodForm');
-    const paymentOptions = document.getElementById('paymentOptions');
-    const mixtoDetails = document.getElementById('mixtoDetails');
-    const mixtoCash = document.getElementById('mixtoCash');
-    const mixtoCard = document.getElementById('mixtoCard');
-    const mixtoTransfer = document.getElementById('mixtoTransfer');
-    const mixtoOther = document.getElementById('mixtoOther');
-    const mixtoTotalEl = document.getElementById('mixtoTotal');
-    const mixtoRemainingEl = document.getElementById('mixtoRemaining');
-    const btnConfirmPayment = document.getElementById('btnConfirmPayment');
-
-    let selectedMethod = null;
-
-    // Radio button selection handling
-    paymentOptions?.addEventListener('change', (e) => {
-        const radio = e.target.closest('input[type="radio"]');
-        if (!radio) return;
-
-        selectedMethod = radio.value;
-
-        // Update UI
-        paymentOptions.querySelectorAll('.payment-method-option').forEach(opt => {
-            opt.classList.remove('selected');
-        });
-        radio.closest('.payment-method-option').classList.add('selected');
-
-        // Show/hide mixto details
-        if (selectedMethod === 'MIXTO') {
-            mixtoDetails.style.display = 'block';
-        } else {
-            mixtoDetails.style.display = 'none';
-        }
-    });
-
-    // Mixto amount calculation
-    function updateMixtoTotals() {
-        const cash = parseInt(mixtoCash?.value || '0', 10);
-        const card = parseInt(mixtoCard?.value || '0', 10);
-        const transfer = parseInt(mixtoTransfer?.value || '0', 10);
-        const other = parseInt(mixtoOther?.value || '0', 10);
-        const total = cash + card + transfer + other;
-        const remaining = montoTotal - total;
-
-        if (mixtoTotalEl) mixtoTotalEl.textContent = new Intl.NumberFormat('es-CO', {minimumFractionDigits:0}).format(total);
-        if (mixtoRemainingEl) {
-            mixtoRemainingEl.textContent = new Intl.NumberFormat('es-CO', {minimumFractionDigits:0}).format(Math.max(0, remaining));
-            mixtoRemainingEl.style.color = remaining <= 0 ? 'var(--success)' : 'var(--error)';
-        }
-
-        btnConfirmPayment.disabled = remaining !== 0;
-    }
-
-    [mixtoCash, mixtoCard, mixtoTransfer, mixtoOther].forEach(input => {
-        input?.addEventListener('input', updateMixtoTotals);
-    });
-
-    // Pre-select CASH by default
-    const defaultRadio = paymentOptions?.querySelector('input[value="CASH"]');
-    if (defaultRadio) {
-        defaultRadio.checked = true;
-        defaultRadio.closest('.payment-method-option').classList.add('selected');
-        selectedMethod = 'CASH';
-    }
-
-    // Form submit
-    form?.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        if (!selectedMethod) {
-            alerts?.warning('Seleccione un método de pago');
-            return;
-        }
-
-        if (selectedMethod === 'MIXTO') {
-            const cash = parseInt(mixtoCash?.value || '0', 10);
-            const card = parseInt(mixtoCard?.value || '0', 10);
-            const transfer = parseInt(mixtoTransfer?.value || '0', 10);
-            const other = parseInt(mixtoOther?.value || '0', 10);
-            const total = cash + card + transfer + other;
-
-            if (total !== montoTotal) {
-                alerts?.error(`El total mixto (${new Intl.NumberFormat('es-CO', {minimumFractionDigits:0}).format(total)}) debe igualar el monto de la factura (${new Intl.NumberFormat('es-CO', {minimumFractionDigits:0}).format(montoTotal)})`);
-                return;
-            }
-        }
-
-        btnConfirmPayment.disabled = true;
-        btnConfirmPayment.textContent = 'Generando Factura...';
-
-        // Build payment method string
-        let paymentMethod = selectedMethod;
-        let gatewayRef = null;
-
-        if (selectedMethod === 'MIXTO') {
-            const parts = [];
-            if (parseInt(mixtoCash?.value || '0', 10) > 0) parts.push(`EFECTIVO:${mixtoCash.value}`);
-            if (parseInt(mixtoCard?.value || '0', 10) > 0) parts.push(`TARJETA:${mixtoCard.value}`);
-            if (parseInt(mixtoTransfer?.value || '0', 10) > 0) parts.push(`TRANSFERENCIA:${mixtoTransfer.value}`);
-            if (parseInt(mixtoOther?.value || '0', 10) > 0) parts.push(`OTRO:${mixtoOther.value}`);
-            paymentMethod = 'MIXTO';
-            gatewayRef = parts.join('|');
-        }
-
-        try {
-            const res = await api.post('/billing/invoices/from-appointment', {
-                appointment_id: citaId,
-                payment_method: paymentMethod,
-                gateway_ref: gatewayRef,
-                notes: `Pago: ${paymentMethod}${gatewayRef ? ' - ' + gatewayRef : ''}`
-            });
-
-            if (res.success && res.data) {
-                if (alerts) alerts.success(res.data.already_exists ? 'Factura ya existía. Mostrando detalles.' : 'Factura generada exitosamente.');
-                modals.close(modal);
-                cleanupFocus();
-                await mostrarFactura(res.data);
-                await cargarCitasPorFecha();
-            } else {
-                if (alerts) alerts.error('Error al generar la factura.');
-            }
-        } catch (err) {
-            if (alerts) alerts.error(err.message || 'Error al generar la factura.');
-        } finally {
-            btnConfirmPayment.disabled = false;
-            btnConfirmPayment.textContent = 'Confirmar y Generar Factura';
-        }
-    });
-
-    // Focus inicial
-    setTimeout(() => defaultRadio?.focus(), 100);
-
-    return modal;
-}
-
-// Inicializar
-actualizarFechaUI();
-cargarCitasPorFecha();
-startLiveUpdates();
-});
-JS;
-
-require_once __DIR__ . '/../layouts/admin-layout.php';
-
+require __DIR__ . '/../layouts/admin-layout.php';

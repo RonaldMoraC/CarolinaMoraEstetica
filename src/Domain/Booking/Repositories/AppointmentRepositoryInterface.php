@@ -4,13 +4,16 @@ declare(strict_types=1);
 namespace App\Domain\Booking\Repositories;
 
 use App\Domain\Booking\Entities\Appointment;
+use DateTimeImmutable;
 
 interface AppointmentRepositoryInterface
 {
     public function findById(int $appointmentId): ?Appointment;
+    public function findByIdForUpdate(int $appointmentId): ?Appointment;
     public function save(Appointment $appointment): int;
     public function updateStatus(int $appointmentId, string $newStatus, int $actorId, string $reason): bool;
     public function checkIn(int $appointmentId, int $actorId): bool;
+    public function startAttention(int $appointmentId, int $actorId): bool;
     public function complete(int $appointmentId, int $actorId): bool;
     public function markNoShow(int $appointmentId, int $actorId, string $reason): bool;
     public function cancel(int $appointmentId, int $actorId, string $reason): bool;
@@ -46,4 +49,22 @@ interface AppointmentRepositoryInterface
      * @return void
      */
     public function saveAppointmentServices(int $appointmentId, array $services): void;
+
+    /**
+     * Busca citas en un rango de fechas con filtros opcionales.
+     *
+     * @param DateTimeImmutable $startDate      Fecha inicio del rango
+     * @param DateTimeImmutable $endDate        Fecha fin del rango
+     * @param int|null          $branchId       ID de sucursal (opcional)
+     * @param int|null          $professionalId ID de profesional (opcional)
+     * @param string|null       $status         Código de estado (opcional)
+     * @return array<int, Appointment> Lista de citas encontradas
+     */
+    public function findByDateRangeAndFilters(
+        DateTimeImmutable $startDate,
+        DateTimeImmutable $endDate,
+        ?int $branchId = null,
+        ?int $professionalId = null,
+        ?string $status = null
+    ): array;
 }

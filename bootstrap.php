@@ -121,10 +121,16 @@ require_once $autoloaderPath;
 
         // Solo registrar si la clave es válida y NO está ya definida en el entorno.
         // Así respetamos las variables inyectadas por Hostinger a nivel de servidor.
-        if ($key !== '' && getenv($key) === false) {
-            putenv("{$key}={$value}");
-            $_ENV[$key]    = $value;
-            $_SERVER[$key] = $value;
+        if ($key !== '') {
+            if (getenv($key) === false) {
+                putenv("{$key}={$value}");
+            }
+            if (!array_key_exists($key, $_ENV)) {
+                $_ENV[$key] = $value;
+            }
+            if (!array_key_exists($key, $_SERVER)) {
+                $_SERVER[$key] = $value;
+            }
         }
     }
 })(__DIR__ . '/.env');
@@ -402,6 +408,12 @@ $lazyContainer = new class($logFilePath, $isProduction) {
                     $this->get(\App\Application\Shared\Audit\AuditService::class)
                 ),
 
+            \App\Application\Booking\Operation\StartAppointmentUseCase::class =>
+                new \App\Application\Booking\Operation\StartAppointmentUseCase(
+                    $this->get(\App\Infrastructure\Booking\Persistence\PdoAppointmentRepository::class),
+                    $this->get(\App\Application\Shared\Audit\AuditService::class)
+                ),
+
             \App\Application\Booking\Operation\CompleteServiceUseCase::class =>
                 new \App\Application\Booking\Operation\CompleteServiceUseCase(
                     $this->get(\App\Infrastructure\Booking\Persistence\PdoAppointmentRepository::class),
@@ -462,6 +474,15 @@ $lazyContainer = new class($logFilePath, $isProduction) {
             \App\Application\Dashboard\GetAnalytics\GetBusinessAnalyticsUseCase::class =>
                 new \App\Application\Dashboard\GetAnalytics\GetBusinessAnalyticsUseCase(
                     $this->get(\App\Infrastructure\Dashboard\Persistence\PdoDashboardMetricsRepository::class)
+                ),
+
+            // ── Reportes Personalizados de Analíticas ─────────────────────
+            \App\Application\Dashboard\Reports\GenerateCustomReportUseCase::class =>
+                new \App\Application\Dashboard\Reports\GenerateCustomReportUseCase(
+                    $this->get(\App\Infrastructure\Dashboard\Persistence\PdoDashboardMetricsRepository::class),
+                    $this->get(\App\Infrastructure\Billing\Persistence\PdoInvoiceRepository::class),
+                    $this->get(\App\Infrastructure\Booking\Persistence\PdoAppointmentRepository::class),
+                    $this->get(\App\Application\Shared\Validators\ValidatorInterface::class)
                 ),
 
             // Controladores HTTP (Paso 7)
@@ -603,12 +624,14 @@ $lazyContainer = new class($logFilePath, $isProduction) {
                     $this->get(\App\Application\Booking\Operation\ExecuteCheckInUseCase::class),
                     $this->get(\App\Application\Booking\Operation\CompleteServiceUseCase::class),
                     $this->get(\App\Application\Booking\CancelBooking\CancelAppointmentUseCase::class),
-                    $this->get(\App\Application\Booking\Operation\MarkNoShowUseCase::class)
+                    $this->get(\App\Application\Booking\Operation\MarkNoShowUseCase::class),
+                    $this->get(\App\Application\Booking\Operation\StartAppointmentUseCase::class)
                 ),
 
             \App\Infrastructure\Booking\Http\GetAppointmentsController::class =>
                 new \App\Infrastructure\Booking\Http\GetAppointmentsController(
-                    $this->get(\App\Infrastructure\Booking\Persistence\PdoAppointmentRepository::class)
+                    $this->get(\App\Infrastructure\Booking\Persistence\PdoAppointmentRepository::class),
+                    $this->getPdo()
                 ),
 
             \App\Infrastructure\Booking\Http\GetClientAppointmentsController::class =>
@@ -641,6 +664,12 @@ $lazyContainer = new class($logFilePath, $isProduction) {
                     $this->get(\App\Infrastructure\Shared\Logging\AppLogger::class)
                 ),
 
+            \App\Infrastructure\Dashboard\Http\GenerateReportController::class =>
+                new \App\Infrastructure\Dashboard\Http\GenerateReportController(
+                    $this->get(\App\Application\Dashboard\Reports\GenerateCustomReportUseCase::class),
+                    $this->get(\App\Infrastructure\Shared\Logging\AppLogger::class)
+                ),
+
             \App\Infrastructure\Billing\Http\PosPaymentController::class =>
                 new \App\Infrastructure\Billing\Http\PosPaymentController(
                     $this->get(\App\Application\Billing\PosPayment\RegisterPosPaymentUseCase::class)
@@ -649,11 +678,6 @@ $lazyContainer = new class($logFilePath, $isProduction) {
             \App\Infrastructure\Billing\Http\PaymentWebhookController::class =>
                 new \App\Infrastructure\Billing\Http\PaymentWebhookController(
                     $this->get(\App\Application\Billing\ProcessWebhook\ProcessOnlinePaymentWebhookUseCase::class)
-                ),
-
-            \App\Infrastructure\Billing\Http\GetInvoicesController::class =>
-                new \App\Infrastructure\Billing\Http\GetInvoicesController(
-                    $this->get(\App\Infrastructure\Billing\Persistence\PdoInvoiceRepository::class)
                 ),
 
             \App\Infrastructure\Billing\Http\CashRegisterController::class =>
@@ -729,11 +753,14 @@ $lazyContainer = new class($logFilePath, $isProduction) {
             // ── F-13: Facturación (Billing) - Generar y Consultar Facturas ──
             \App\Application\Billing\GenerateInvoiceFromAppointmentUseCase::class =>
                 new \App\Application\Billing\GenerateInvoiceFromAppointmentUseCase(
-                    $this->get(\App\Domain\Booking\Repositories\AppointmentRepositoryInterface::class),
                     $this->get(\App\Domain\Billing\Repositories\InvoiceRepositoryInterface::class),
-                    $this->get(\App\Domain\Billing\Repositories\InvoiceItemRepositoryInterface::class),
-                    $this->get(\App\Domain\Booking\Repositories\AppointmentProductRepositoryInterface::class),
+                    $this->get(\App\Domain\Booking\Repositories\AppointmentRepositoryInterface::class),
                     $this->get(\App\Domain\Booking\Repositories\AppointmentServiceExtraRepositoryInterface::class),
+                    $this->get(\App\Domain\Booking\Repositories\AppointmentProductRepositoryInterface::class),
+                    $this->get(\App\Domain\Catalog\Repositories\ServiceRepositoryInterface::class),
+                    $this->get(\App\Domain\Catalog\Repositories\PromotionRepositoryInterface::class),
+                    $this->get(\App\Domain\Inventory\Repositories\InventoryCatalogRepositoryInterface::class),
+                    $this->getPdo(),
                     $this->get(\App\Application\Shared\Audit\AuditService::class)
                 ),
 
@@ -743,7 +770,18 @@ $lazyContainer = new class($logFilePath, $isProduction) {
                     $this->get(\App\Domain\Billing\Repositories\InvoiceItemRepositoryInterface::class)
                 ),
 
-            // Controladores HTTP - Historial Clínico
+            \App\Application\Booking\Operation\AddServiceProductDuringAppointmentUseCase::class =>
+                new \App\Application\Booking\Operation\AddServiceProductDuringAppointmentUseCase(
+                    $this->get(\App\Domain\Booking\Repositories\AppointmentRepositoryInterface::class),
+                    $this->get(\App\Domain\Booking\Repositories\AppointmentServiceExtraRepositoryInterface::class),
+                    $this->get(\App\Domain\Booking\Repositories\AppointmentProductRepositoryInterface::class),
+                    $this->get(\App\Domain\Catalog\Repositories\ServiceRepositoryInterface::class),
+                    $this->get(\App\Domain\Inventory\Repositories\InventoryCatalogRepositoryInterface::class),
+                    $this->getPdo(),
+                    $this->get(\App\Application\Shared\Audit\AuditService::class)
+                ),
+
+            // Controladores HTTP - Historial Clínico y Pacientes
             \App\Infrastructure\Clinical\Http\CaptureClinicalHistoryController::class =>
                 new \App\Infrastructure\Clinical\Http\CaptureClinicalHistoryController(
                     $this->get(\App\Application\Clinical\CaptureClinicalHistoryUseCase::class),
@@ -752,18 +790,31 @@ $lazyContainer = new class($logFilePath, $isProduction) {
 
             \App\Infrastructure\Clinical\Http\GetClinicalHistoryController::class =>
                 new \App\Infrastructure\Clinical\Http\GetClinicalHistoryController(
-                    $this->get(\App\Application\Clinical\GetClinicalHistoryUseCase::class)
+                    $this->get(\App\Application\Clinical\GetClinicalHistoryUseCase::class),
+                    $this->get(\App\Domain\Clinical\Repositories\ClinicalHistoryRepositoryInterface::class)
                 ),
 
-            // Controladores HTTP - Servicios/Productos durante cita
+            \App\Infrastructure\Clinical\Http\PatientClinicalController::class =>
+                new \App\Infrastructure\Clinical\Http\PatientClinicalController(
+                    $this->getPdo(),
+                    $this->get(\App\Application\Shared\Audit\AuditService::class)
+                ),
+
+            // Controladores HTTP - Servicios/Productos/Consulta durante cita
             \App\Infrastructure\Booking\Http\AddServiceDuringAppointmentController::class =>
                 new \App\Infrastructure\Booking\Http\AddServiceDuringAppointmentController(
-                    $this->get(\App\Application\Clinical\AddServiceProductDuringAppointmentUseCase::class)
+                    $this->get(\App\Application\Booking\Operation\AddServiceProductDuringAppointmentUseCase::class)
                 ),
 
             \App\Infrastructure\Booking\Http\AddProductDuringAppointmentController::class =>
                 new \App\Infrastructure\Booking\Http\AddProductDuringAppointmentController(
-                    $this->get(\App\Application\Clinical\AddServiceProductDuringAppointmentUseCase::class)
+                    $this->get(\App\Application\Booking\Operation\AddServiceProductDuringAppointmentUseCase::class)
+                ),
+
+            \App\Infrastructure\Booking\Http\AppointmentConsultationController::class =>
+                new \App\Infrastructure\Booking\Http\AppointmentConsultationController(
+                    $this->getPdo(),
+                    $this->get(\App\Application\Shared\Audit\AuditService::class)
                 ),
 
             \App\Infrastructure\Booking\Http\CompleteServiceExtraController::class =>
@@ -780,6 +831,13 @@ $lazyContainer = new class($logFilePath, $isProduction) {
             \App\Infrastructure\Billing\Http\GetInvoiceByAppointmentController::class =>
                 new \App\Infrastructure\Billing\Http\GetInvoiceByAppointmentController(
                     $this->get(\App\Application\Billing\GetInvoiceByAppointmentUseCase::class)
+                ),
+
+            \App\Infrastructure\Billing\Http\GetInvoicesController::class =>
+                new \App\Infrastructure\Billing\Http\GetInvoicesController(
+                    $this->getPdo(),
+                    $this->get(\App\Infrastructure\Billing\Persistence\PdoInvoiceRepository::class),
+                    $this->get(\App\Application\Shared\Audit\AuditService::class)
                 ),
 
             \App\Infrastructure\Inventory\Http\InventarioController::class =>
@@ -910,6 +968,18 @@ $lazyContainer = new class($logFilePath, $isProduction) {
             \App\Domain\Booking\Repositories\NotificationQueueRepositoryInterface::class =>
                 $this->get(\App\Infrastructure\Integration\WhatsApp\Persistence\PdoWaNotificationQueueRepository::class),
 
+            \App\Infrastructure\Clinical\Persistence\PdoClinicalHistoryRepository::class =>
+                new \App\Infrastructure\Clinical\Persistence\PdoClinicalHistoryRepository($this->getPdo()),
+
+            \App\Infrastructure\Booking\Persistence\PdoAppointmentProductRepository::class =>
+                new \App\Infrastructure\Booking\Persistence\PdoAppointmentProductRepository($this->getPdo()),
+
+            \App\Infrastructure\Booking\Persistence\PdoAppointmentServiceExtraRepository::class =>
+                new \App\Infrastructure\Booking\Persistence\PdoAppointmentServiceExtraRepository($this->getPdo()),
+
+            \App\Infrastructure\Billing\Persistence\PdoInvoiceItemRepository::class =>
+                new \App\Infrastructure\Billing\Persistence\PdoInvoiceItemRepository($this->getPdo()),
+
             \App\Domain\Clinical\Repositories\ClinicalHistoryRepositoryInterface::class =>
                 $this->get(\App\Infrastructure\Clinical\Persistence\PdoClinicalHistoryRepository::class),
 
@@ -919,8 +989,14 @@ $lazyContainer = new class($logFilePath, $isProduction) {
             \App\Domain\Booking\Repositories\AppointmentServiceExtraRepositoryInterface::class =>
                 $this->get(\App\Infrastructure\Booking\Persistence\PdoAppointmentServiceExtraRepository::class),
 
+            \App\Domain\Billing\Repositories\InvoiceRepositoryInterface::class =>
+                $this->get(\App\Infrastructure\Billing\Persistence\PdoInvoiceRepository::class),
+
             \App\Domain\Billing\Repositories\InvoiceItemRepositoryInterface::class =>
                 $this->get(\App\Infrastructure\Billing\Persistence\PdoInvoiceItemRepository::class),
+
+            \App\Application\Shared\Validators\ValidatorInterface::class =>
+                new \App\Infrastructure\Shared\Validators\NullValidator(),
 
             \App\Infrastructure\Integration\WhatsApp\Workers\NotificationQueueWorker::class =>
                 new \App\Infrastructure\Integration\WhatsApp\Workers\NotificationQueueWorker(

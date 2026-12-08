@@ -47,9 +47,9 @@ class MarkNoShowUseCase
         // 2. Validar invariantes de estado (usando getStatusCode para catálogo)
         $currentStatus = $appointment->getStatusCode();
 
-        if ($currentStatus !== 'CONFIRMED') {
+        if (!in_array($currentStatus, ['PENDING', 'CONFIRMED', 'CHECKED_IN'], true)) {
             throw new DomainException(
-                "No se puede marcar como 'No Asistió'. La cita debe estar 'Confirmada' (actual: '{$currentStatus}')."
+                "No se puede marcar como 'No Asistió'. La cita debe estar Pendiente, Confirmada o En Recepción (actual: '{$currentStatus}')."
             );
         }
 
