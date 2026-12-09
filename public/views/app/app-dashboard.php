@@ -9,6 +9,11 @@ ob_start();
 
 <!-- ────── SECTION: CATALOGO DE SERVICIOS ────── -->
 <div id="sectionCatalog" class="section-view <?= ($activeSection === 'Catalog') ? 'visible' : 'hidden' ?>" data-section="Catalog">
+    <div class="catalog-intro">
+        <h2>Elige tu próximo tratamiento</h2>
+        <p>Explora tratamientos, conoce sus detalles y elige cuándo reservar.</p>
+    </div>
+
     <!-- Banner VIP Fidelidad (F-11) -->
     <div id="catalogLoyaltyBanner" class="hidden mb-4 p-3 rounded-xl bg-gradient-to-r from-amber-500/10 via-brand-cyan/10 to-amber-500/10 border border-amber-300/30 dark:border-amber-400/20 text-xs flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
@@ -25,8 +30,8 @@ ob_start();
 
     <!-- Search bar -->
     <div class="flex items-center bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl px-3 mb-3">
-        <span class="text-slate-400 text-lg mr-2">🔍</span>
-        <input type="text" id="searchService" placeholder="Buscar servicios o especialista..."
+        <label for="searchService" class="catalog-search__icon" aria-hidden="true">⌕</label>
+        <input type="search" id="searchService" aria-label="Buscar servicios o especialista" placeholder="Buscar servicios o especialista..."
             class="app-input w-full py-3 bg-transparent text-slate-700 dark:text-slate-300 placeholder-slate-400">
     </div>
 
@@ -42,20 +47,21 @@ ob_start();
     </div>
 
     <!-- Category filters (dynamic from API) -->
-    <div class="grid grid-cols-2 gap-2 mb-4" id="categoryFilters"></div>
+    <div class="cat-scroll mb-4" id="categoryFilters" role="group" aria-label="Filtrar por categoría"></div>
 
     <!-- Selector Servicios | Productos -->
-    <div class="flex bg-slate-100 dark:bg-white/5 rounded-xl p-1 mb-4" id="catalogModeTabs">
-        <button type="button" id="catalogTabServicios" class="tab-btn active flex-1 py-2.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-700 dark:text-white transition">
+    <div class="flex bg-slate-100 dark:bg-white/5 rounded-xl p-1 mb-3" id="catalogModeTabs" role="tablist" aria-label="Tipo de catálogo">
+        <button type="button" role="tab" aria-selected="true" aria-controls="servicesGrid" id="catalogTabServicios" class="tab-btn active flex-1 py-2.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-700 dark:text-white transition">
             ✨ Servicios
         </button>
-        <button type="button" id="catalogTabProductos" class="tab-btn flex-1 py-2.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400 transition">
+        <button type="button" role="tab" aria-selected="false" aria-controls="productsGrid" id="catalogTabProductos" class="tab-btn flex-1 py-2.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400 transition">
             🧴 Productos
         </button>
     </div>
 
     <!-- Service grid -->
-    <div class="flex flex-col gap-3" id="servicesGrid">
+    <p id="serviceResultCount" class="catalog-result-count" aria-live="polite"></p>
+    <div class="catalog-service-grid" id="servicesGrid">
         <!-- Spinner will be injected by JS -->
     </div>
 

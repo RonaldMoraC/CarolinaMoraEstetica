@@ -118,7 +118,7 @@ $extraJS = $extraJS ?? '';
     </script>
 
     <!-- CSS Global del Panel Cliente -->
-    <link rel="stylesheet" href="/CarolinaMoraEstetica/assets/css/app-global.css">
+    <link rel="stylesheet" href="/CarolinaMoraEstetica/assets/css/app-global.css?v=<?= @filemtime(__DIR__ . '/../../assets/css/app-global.css') ?: '1' ?>">
 
     <!-- CSS adicional de la vista -->
     <?php if (!empty($extraCSS)): ?>

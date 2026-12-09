@@ -54,6 +54,13 @@
         return url;
     }
 
+    function resolveMediaImageUrl(item) {
+        if (!item || !item.url_or_path) return '';
+        return item.source_type === 'EXTERNAL_URL'
+            ? parseExternalImage(item.url_or_path)
+            : resolveMediaUrl(item.url_or_path);
+    }
+
     function injectStylesOnce() {
         if (document.getElementById('ig-carousel-styles')) return;
         const style = document.createElement('style');
@@ -67,44 +74,58 @@
             .ig-slide video, .ig-slide iframe { width: 100%; height: 100%; object-fit: cover; border: 0; display: block; }
             .ig-counter { position: absolute; top: 10px; right: 10px; background: rgba(15,23,42,0.72); color: #fff; font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; backdrop-filter: blur(4px); z-index: 4; }
             .ig-caption { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 12px 10px; background: linear-gradient(transparent, rgba(0,0,0,0.72)); color: #f8fafc; font-size: 12px; z-index: 3; pointer-events: none; }
-            .ig-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 999px; border: none; background: rgba(15,23,42,0.62); color: #fff; font-size: 16px; cursor: pointer; z-index: 5; display: flex; align-items: center; justify-content: center; }
+            .ig-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; border-radius: 999px; border: none; background: rgba(15,23,42,0.72); color: #fff; font-size: 20px; cursor: pointer; z-index: 5; display: flex; align-items: center; justify-content: center; }
             .ig-nav:hover { background: rgba(15,23,42,0.88); }
             .ig-nav--prev { left: 8px; }
             .ig-nav--next { right: 8px; }
-            .ig-dots { display: flex; justify-content: center; gap: 6px; padding: 8px 0 4px; }
-            .ig-dot { width: 6px; height: 6px; border-radius: 999px; background: #94a3b8; opacity: 0.45; transition: all .2s; cursor: pointer; border: none; padding: 0; }
-            .ig-dot.active { width: 16px; background: #06b6d4; opacity: 1; }
-            .ig-lightbox { position: fixed; inset: 0; z-index: 99999; background: rgba(2,6,23,0.95); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; }
+            .ig-dots { display: flex; justify-content: center; align-items: center; gap: 2px; min-height: 40px; padding: 4px 0 0; }
+            .ig-dot { display: flex; width: 28px; height: 32px; align-items: center; justify-content: center; border-radius: 999px; background: transparent; opacity: 1; transition: all .2s; cursor: pointer; border: none; padding: 0; }
+            .ig-dot::before { content: ''; width: 6px; height: 6px; border-radius: 999px; background: #94a3b8; opacity: .6; transition: all .2s; }
+            .ig-dot.active::before { width: 16px; background: #06b6d4; opacity: 1; }
+            .ig-lightbox { position: fixed; inset: 0; z-index: 99999; background: rgba(2,6,23,0.95); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); }
             .ig-lightbox img { max-width: 96vw; max-height: 82vh; object-fit: contain; border-radius: 10px; }
-            .ig-lightbox-close { position: absolute; top: 16px; right: 16px; width: 40px; height: 40px; border-radius: 999px; border: none; background: rgba(255,255,255,0.15); color: #fff; font-size: 20px; cursor: pointer; }
+            .ig-lightbox-close { position: absolute; top: max(16px, env(safe-area-inset-top)); right: 16px; width: 44px; height: 44px; border-radius: 999px; border: none; background: rgba(255,255,255,0.15); color: #fff; font-size: 20px; cursor: pointer; }
+            .ig-lb-prev, .ig-lb-next { min-height: 44px; padding: 8px 16px; border-radius: 10px; background: rgba(255,255,255,0.15); color: #fff; border: none; cursor: pointer; }
         `;
         document.head.appendChild(style);
     }
 
-    function openLightbox(items, startIndex) {
+    function openLightbox(items, startIndex, altText) {
         let idx = startIndex;
+        const previousFocus = document.activeElement;
         const overlay = document.createElement('div');
         overlay.className = 'ig-lightbox';
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'true');
+        overlay.setAttribute('aria-label', 'Galería de imágenes');
+        overlay.tabIndex = -1;
+
+        const close = () => {
+            overlay.remove();
+            if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
+                previousFocus.focus();
+            }
+        };
 
         const renderSlide = () => {
             const item = items[idx];
             const url = item.media_type === 'IMAGE'
-                ? (item.source_type === 'EXTERNAL_URL' ? parseExternalImage(item.url_or_path) : resolveMediaUrl(item.url_or_path))
+                ? resolveMediaImageUrl(item)
                 : resolveMediaUrl(item.thumbnail_path || item.url_or_path);
 
             overlay.innerHTML = `
                 <button type="button" class="ig-lightbox-close" aria-label="Cerrar">✕</button>
-                <div style="color:#cbd5e1; font-size:12px; margin-bottom:8px;">${idx + 1} / ${items.length}</div>
-                <img src="${escapeHtml(url)}" alt="${escapeHtml(item.caption || 'Vista ampliada')}">
+                <div aria-live="polite" style="color:#cbd5e1; font-size:12px; margin-bottom:8px;">${idx + 1} / ${items.length}</div>
+                <img src="${escapeHtml(url)}" alt="${escapeHtml(item.caption || altText || 'Vista ampliada')}">
                 ${item.caption ? `<p style="color:#e2e8f0; font-size:13px; margin-top:10px; text-align:center;">${escapeHtml(item.caption)}</p>` : ''}
                 ${items.length > 1 ? `
                     <div style="display:flex; gap:16px; margin-top:12px;">
-                        <button type="button" class="ig-lb-prev" style="padding:6px 14px; border-radius:8px; background:rgba(255,255,255,0.15); color:#fff; border:none; cursor:pointer;">‹ Anterior</button>
-                        <button type="button" class="ig-lb-next" style="padding:6px 14px; border-radius:8px; background:rgba(255,255,255,0.15); color:#fff; border:none; cursor:pointer;">Siguiente ›</button>
+                        <button type="button" class="ig-lb-prev">‹ Anterior</button>
+                        <button type="button" class="ig-lb-next">Siguiente ›</button>
                     </div>
                 ` : ''}
             `;
-            overlay.querySelector('.ig-lightbox-close').onclick = () => overlay.remove();
+            overlay.querySelector('.ig-lightbox-close').onclick = close;
             const p = overlay.querySelector('.ig-lb-prev');
             const n = overlay.querySelector('.ig-lb-next');
             if (p) p.onclick = () => { idx = (idx - 1 + items.length) % items.length; renderSlide(); };
@@ -112,13 +133,26 @@
         };
 
         overlay.addEventListener('click', (e) => {
-            if (e.target === overlay) overlay.remove();
+            if (e.target === overlay) close();
+        });
+        overlay.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                event.stopPropagation();
+                close();
+            } else if (event.key === 'ArrowLeft') {
+                idx = (idx - 1 + items.length) % items.length;
+                renderSlide();
+            } else if (event.key === 'ArrowRight') {
+                idx = (idx + 1) % items.length;
+                renderSlide();
+            }
         });
         renderSlide();
         document.body.appendChild(overlay);
+        overlay.focus();
     }
 
-    function renderHtml(items) {
+    function renderHtml(items, altText = 'Galería') {
         injectStylesOnce();
         if (!Array.isArray(items) || items.length === 0) return '';
 
@@ -143,13 +177,11 @@
                 `;
             }
 
-            const imgSrc = item.source_type === 'EXTERNAL_URL'
-                ? parseExternalImage(item.url_or_path)
-                : resolveMediaUrl(item.url_or_path);
+            const imgSrc = resolveMediaImageUrl(item);
 
             return `
                 <div class="ig-slide" data-slide-idx="${idx}">
-                    <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(item.caption || 'Galería')}" loading="lazy" data-zoom-idx="${idx}">
+                    <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(item.caption || altText)}" loading="lazy" data-zoom-idx="${idx}">
                     ${captionHtml}
                 </div>
             `;
@@ -171,7 +203,7 @@
         `;
     }
 
-    function bind(container, items) {
+    function bind(container, items, altText = 'Galería') {
         if (!container || !Array.isArray(items) || items.length === 0) return;
         const track = container.querySelector('.ig-track');
         if (!track) return;
@@ -219,10 +251,10 @@
         // Lightbox al tocar imagen
         track.querySelectorAll('img[data-zoom-idx]').forEach((img) => {
             img.addEventListener('click', () => {
-                openLightbox(items, Number(img.getAttribute('data-zoom-idx')));
+                openLightbox(items, Number(img.getAttribute('data-zoom-idx')), altText);
             });
         });
     }
 
-    window.InstagramCarousel = { renderHtml, bind, resolveMediaUrl };
+    window.InstagramCarousel = { renderHtml, bind, resolveMediaUrl, resolveMediaImageUrl };
 })(window);

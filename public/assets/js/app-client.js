@@ -20,6 +20,17 @@ function escapeHtml(str) {
     return div.innerHTML;
 }
 
+function formatCatalogPrice(amount) {
+    const value = Number(amount);
+    if (!Number.isFinite(value) || value <= 0) return 'Precio por confirmar';
+
+    return new Intl.NumberFormat('es-CO', {
+        style: 'currency',
+        currency: 'COP',
+        maximumFractionDigits: 0,
+    }).format(value).replace(/\u00a0/g, ' ');
+}
+
 /**
  * Formatea una duración en minutos a formato amigable en español (MEDIO-07).
  * Ejemplos:
@@ -291,16 +302,19 @@ class AlertManager {
    4. GESTOR DE MODALES
    ============================================================ */
 class ModalManager {
-    constructor() { this.modalEl = null; }
+    constructor() {
+        this.modalEl = null;
+        this.previousFocus = null;
+    }
 
     open({ title, body, buttons = [], closeOnOverlay = true }) {
         if (!this.modalEl) {
             this.modalEl = document.createElement('div');
             this.modalEl.className = 'app-modal-overlay';
             this.modalEl.innerHTML = `
-                <div class="app-modal">
+                <div class="app-modal" role="dialog" aria-modal="true" aria-labelledby="appModalTitle" tabindex="-1">
                     <div class="app-modal__header">
-                        <h3 class="app-modal__title"></h3>
+                        <h3 class="app-modal__title" id="appModalTitle"></h3>
                         <button class="app-modal__close" aria-label="Cerrar">&times;</button>
                     </div>
                     <div class="app-modal__body"></div>
@@ -315,6 +329,11 @@ class ModalManager {
                 if (e.key === 'Escape' && this.isOpen()) this.close();
             });
             document.body.appendChild(this.modalEl);
+        }
+
+        const wasOpen = this.isOpen();
+        if (!wasOpen) {
+            this.previousFocus = document.activeElement;
         }
 
         this.modalEl.querySelector('.app-modal__title').textContent = title;
@@ -345,12 +364,19 @@ class ModalManager {
 
         this.modalEl.classList.add('app-modal-overlay--visible');
         document.body.style.overflow = 'hidden';
+        if (!wasOpen) {
+            this.modalEl.querySelector('.app-modal__close').focus();
+        }
     }
 
     close() {
         if (this.modalEl) {
             this.modalEl.classList.remove('app-modal-overlay--visible');
             document.body.style.overflow = '';
+            if (this.previousFocus instanceof HTMLElement && this.previousFocus.isConnected) {
+                this.previousFocus.focus();
+            }
+            this.previousFocus = null;
         }
     }
 
@@ -434,8 +460,10 @@ class CatalogView {
             'estetica facial y avanzada': '✨',
             micropigmentacion: '🖊️',
             'cejas pestañas y cera': '👁️',
+            'cejas pestanas y cera': '👁️',
             depilacion: '💎',
             laser: '⚡',
+            'depilacion laser': '⚡',
             default: '💆'
         };
 
@@ -445,8 +473,10 @@ class CatalogView {
             'estetica facial y avanzada': '✨',
             micropigmentacion: '🖊️',
             'cejas pestañas y cera': '👁️',
+            'cejas pestanas y cera': '👁️',
             depilacion: '💎',
             laser: '⚡',
+            'depilacion laser': '⚡',
             default: '💆'
         };
 
@@ -554,8 +584,19 @@ class CatalogView {
                 this.loadBranches()
             ]);
 
-            const result = await this.api.get('/catalog/services');
-            const services = Array.isArray(result) ? result : (result.data || []);
+            const firstPage = await this.api.get('/catalog/services?per_page=100&page=1');
+            const services = Array.isArray(firstPage) ? firstPage : (firstPage.data || []);
+            const totalPages = Math.max(1, Number(firstPage.meta?.total_pages) || 1);
+            if (totalPages > 1) {
+                const remainingPages = await Promise.all(
+                    Array.from({length: totalPages - 1}, (_, index) =>
+                        this.api.get(`/catalog/services?per_page=100&page=${index + 2}`)
+                    )
+                );
+                remainingPages.forEach(page => {
+                    services.push(...(Array.isArray(page) ? page : (page.data || [])));
+                });
+            }
             this.store.setState({ services });
 
             this.renderProfessionalFilters();
@@ -617,6 +658,7 @@ class CatalogView {
                 ? 'border-primary-500 bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 ring-2 ring-primary-500/20'
                 : 'border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-700 dark:text-slate-300 hover:border-slate-300');
         todosChip.setAttribute('data-prof-id', 'todos');
+        todosChip.setAttribute('aria-pressed', String(isTodosActive));
         todosChip.innerHTML = `<span class="w-5 h-5 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center text-[10px]">✨</span> <span>Todos los Especialistas</span>`;
         todosChip.addEventListener('click', () => this.filterByProfessional('todos', 'Todos'));
         container.appendChild(todosChip);
@@ -635,6 +677,7 @@ class CatalogView {
                     ? 'border-primary-500 bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 ring-2 ring-primary-500/20'
                     : 'border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-700 dark:text-slate-300 hover:border-slate-300');
             chip.setAttribute('data-prof-id', String(profId));
+            chip.setAttribute('aria-pressed', String(isMatch));
 
             const avatarHTML = photo
                 ? `<img src="${escapeHtml(photo)}" alt="${escapeHtml(fullName)}" class="w-5 h-5 rounded-full object-cover">`
@@ -814,6 +857,7 @@ class CatalogView {
         // Update pills UI (if rendered)
         document.querySelectorAll('.prof-filter-chip').forEach(chip => {
             const isMatch = chip.getAttribute('data-prof-id') === String(profId);
+            chip.setAttribute('aria-pressed', String(isMatch));
             chip.classList.toggle('border-primary-500', isMatch);
             chip.classList.toggle('bg-primary-50', isMatch);
             chip.classList.toggle('dark:bg-primary-950/40', isMatch);
@@ -871,7 +915,7 @@ class CatalogView {
         const SHORT_LABELS = {
             'estetica facial y avanzada': 'Facial',
             'micropigmentacion': 'Micropig.',
-            'cejas pestañas y cera': 'Cejas/Pestañas',
+            'cejas pestanas y cera': 'Cejas y pestañas',
             'depilacion laser': 'Láser',
         };
 
@@ -880,11 +924,13 @@ class CatalogView {
             return str.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/,/g, '').trim();
         }
 
-        // "Todos" button  spans full width
+        // "Todos" button
         const todosBtn = document.createElement('button');
-        todosBtn.className = 'cat-filter col-span-2 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-sm font-semibold text-slate-700 dark:text-slate-300 text-center'
+        todosBtn.type = 'button';
+        todosBtn.className = 'cat-filter rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-sm font-semibold text-slate-700 dark:text-slate-300 text-center'
             + (this.currentCategory === 'todos' ? ' active' : '');
         todosBtn.setAttribute('data-cat', 'todos');
+        todosBtn.setAttribute('aria-pressed', String(this.currentCategory === 'todos'));
         todosBtn.textContent = 'Todos los servicios';
         todosBtn.addEventListener('click', () => this.filterByCategory('todos'));
         container.appendChild(todosBtn);
@@ -896,9 +942,11 @@ class CatalogView {
             const catIcon = this.CATEGORY_ICONS[catName] || this.CATEGORY_ICONS[normalize(cat.name || '')] || this.CATEGORY_ICONS.default;
 
             const btn = document.createElement('button');
-            btn.className = 'cat-filter py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-sm font-semibold text-slate-700 dark:text-slate-300 text-center truncate'
+            btn.type = 'button';
+            btn.className = 'cat-filter rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-sm font-semibold text-slate-700 dark:text-slate-300 text-center'
                 + (this.currentCategory === catName ? ' active' : '');
             btn.setAttribute('data-cat', catName);
+            btn.setAttribute('aria-pressed', String(this.currentCategory === catName));
             btn.textContent = catIcon + ' ' + catLabel;
             btn.addEventListener('click', () => this.filterByCategory(catName));
             container.appendChild(btn);
@@ -914,7 +962,9 @@ class CatalogView {
             const cat = catRaw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/,/g, '').trim();
             const icon = this.SERVICE_ICONS[cat] || this.SERVICE_ICONS[catRaw] || this.SERVICE_ICONS.default;
             const name = service.name || service.nombre || service.service_name || 'Servicio';
-            const price = parseFloat(service.base_price || service.price || service.precio || 0).toFixed(2);
+            const priceValue = Number(service.base_price ?? service.price ?? service.precio ?? 0);
+            const numericPrice = Number.isFinite(priceValue) ? priceValue : 0;
+            const price = numericPrice.toFixed(2);
             const id = service.service_id || service.id || 0;
             const durationMinutes = parseInt(service.duration_minutes || service.estimated_duration_minutes || service.duration || 30, 10);
 
@@ -924,13 +974,9 @@ class CatalogView {
             }
 
             const card = document.createElement('article');
-            // F-09: Tarjeta clickeable — cursor-pointer, hover con borde brand-cyan
-            card.className = 'service-card bg-white dark:bg-white/5 rounded-2xl shadow-sm border border-slate-200 dark:border-white/10 p-4 flex items-center justify-between gap-3 cursor-pointer';
+            card.className = 'service-card bg-white dark:bg-white/5 rounded-2xl shadow-sm border border-slate-200 dark:border-white/10';
             card.setAttribute('data-cat', cat);
             card.setAttribute('data-service-id', String(id));
-            card.setAttribute('role', 'button');
-            card.setAttribute('aria-label', `Ver detalle de ${name}`);
-            card.tabIndex = 0;
 
             // F-12: Metadatos de especialistas capacitados para filtrado dinámico
             const profs = Array.isArray(service.professionals) ? service.professionals : [];
@@ -940,65 +986,96 @@ class CatalogView {
             card.setAttribute('data-prof-names', profNames);
             card.setAttribute('data-desc', (service.description || '').toLowerCase());
 
-            // F-09: Click en la tarjeta abre el modal de detalle
-            card.addEventListener('click', (e) => {
-                // No disparar modal si el click fue en el botón "Reservar" (stopPropagation lo evita)
+            const detailsButton = document.createElement('button');
+            detailsButton.type = 'button';
+            detailsButton.className = 'service-card__details';
+            detailsButton.setAttribute('aria-label', `Ver detalles de ${name}`);
+            detailsButton.addEventListener('click', () => {
                 this.showServiceDetail(id, name, price, cat, durationMinutes);
             });
-            card.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    this.showServiceDetail(id, name, price, cat, durationMinutes);
-                }
-            });
-
-            const leftDiv = document.createElement('div');
-            leftDiv.className = 'flex items-center gap-3';
 
             const iconDiv = document.createElement('div');
-            iconDiv.className = 'relative w-14 h-14 rounded-xl bg-slate-50 dark:bg-white/5 flex items-center justify-center text-2xl overflow-hidden flex-shrink-0';
-            if (service.cover_media && window.InstagramCarousel) {
-                const thumbPath = service.cover_media.media_type === 'VIDEO'
-                    ? (service.cover_media.thumbnail_path || '')
-                    : service.cover_media.url_or_path;
-                if (thumbPath) {
-                    const thumbUrl = window.InstagramCarousel.resolveMediaUrl(thumbPath);
-                    const badge = service.has_video ? '▶' : (service.media_count > 1 ? `📷${service.media_count}` : '');
-                    iconDiv.innerHTML = `<img src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(name)}" class="w-full h-full object-cover" loading="lazy">${badge ? `<span class="absolute bottom-0.5 right-0.5 bg-black/70 text-white text-[9px] font-bold px-1 rounded">${escapeHtml(badge)}</span>` : ''}`;
-                } else {
-                    iconDiv.textContent = icon;
+            iconDiv.className = 'service-card__image';
+            iconDiv.setAttribute('aria-hidden', 'true');
+            const coverMedia = service.cover_media;
+            const thumbPath = coverMedia?.media_type === 'VIDEO'
+                ? (coverMedia.thumbnail_path || '')
+                : (coverMedia?.url_or_path || '');
+
+            if (thumbPath && window.InstagramCarousel) {
+                const image = document.createElement('img');
+                image.src = coverMedia.media_type === 'VIDEO'
+                    ? window.InstagramCarousel.resolveMediaUrl(thumbPath)
+                    : window.InstagramCarousel.resolveMediaImageUrl(coverMedia);
+                image.alt = '';
+                image.loading = 'lazy';
+                image.decoding = 'async';
+                image.addEventListener('error', () => {
+                    iconDiv.replaceChildren(document.createTextNode(icon));
+                }, {once: true});
+                iconDiv.appendChild(image);
+
+                if (service.has_video || Number(service.media_count) > 1) {
+                    const badge = document.createElement('span');
+                    badge.className = 'service-card__image-badge';
+                    badge.textContent = service.has_video ? '▶ Video' : `📷 ${service.media_count}`;
+                    iconDiv.appendChild(badge);
                 }
             } else {
                 iconDiv.textContent = icon;
             }
 
             const infoDiv = document.createElement('div');
-            infoDiv.className = 'flex-1 min-w-0';
+            infoDiv.className = 'service-card__info';
 
             const h3 = document.createElement('h3');
-            h3.className = 'font-bold text-slate-900 dark:text-white text-sm truncate';
+            h3.className = 'service-card__name';
             h3.textContent = name;
 
+            const detailsHint = document.createElement('span');
+            detailsHint.className = 'service-card__detail-hint';
+            detailsHint.textContent = 'Ver detalles';
+
+            const description = String(service.description || '').trim();
+            if (description) {
+                const descriptionText = document.createElement('p');
+                descriptionText.className = 'service-card__description';
+                descriptionText.textContent = description;
+                infoDiv.append(h3, detailsHint, descriptionText);
+            } else {
+                infoDiv.append(h3, detailsHint);
+            }
+
             const metaDiv = document.createElement('div');
-            metaDiv.className = 'flex items-center gap-2 mt-1 flex-wrap';
+            metaDiv.className = 'service-card__meta';
 
             const priceSpan = document.createElement('span');
-            priceSpan.className = 'text-xs text-brand-gold font-bold';
+            priceSpan.className = 'service-card__price';
 
             // F-11: Descuento de cliente frecuente
             const loyaltyDiscount = (window.AppClient && window.AppClient.loyaltyManager) ? window.AppClient.loyaltyManager.getDiscountPercentage() : 0;
-            if (loyaltyDiscount > 0) {
-                const numP = parseFloat(String(price).replace(/[^0-9.]/g, '')) || 0;
-                const finalP = Math.round(numP * (1 - loyaltyDiscount / 100));
-                priceSpan.innerHTML = `<span class="line-through text-slate-400 font-normal mr-1 text-[11px]">$${escapeHtml(String(price))}</span><span class="text-emerald-600 dark:text-emerald-400 font-extrabold">$${finalP.toLocaleString('es-CO')}</span> <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">VIP -${loyaltyDiscount}%</span>`;
+            if (loyaltyDiscount > 0 && numericPrice > 0) {
+                const originalPrice = document.createElement('span');
+                originalPrice.className = 'line-through text-slate-400 font-normal mr-1 text-[11px]';
+                originalPrice.textContent = formatCatalogPrice(numericPrice);
+
+                const discountedPrice = document.createElement('span');
+                discountedPrice.className = 'text-emerald-600 dark:text-emerald-400 font-extrabold';
+                discountedPrice.textContent = formatCatalogPrice(Math.round(numericPrice * (1 - loyaltyDiscount / 100)));
+
+                const discountBadge = document.createElement('span');
+                discountBadge.className = 'text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300';
+                discountBadge.textContent = `VIP -${loyaltyDiscount}%`;
+
+                priceSpan.append(originalPrice, discountedPrice, discountBadge);
             } else {
-                priceSpan.textContent = '$' + price;
+                priceSpan.textContent = formatCatalogPrice(numericPrice);
             }
 
             const durationBadge = document.createElement('span');
-            durationBadge.className = 'inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-white/10 px-2 py-0.5 rounded-md';
+            durationBadge.className = 'service-card__duration';
             durationBadge.title = 'Duración estimada del servicio';
-            durationBadge.innerHTML = `<i class="far fa-clock text-brand-cyan text-[10px]"></i> ${escapeHtml(formatDuration(durationMinutes, true))}`;
+            durationBadge.textContent = `⏱ ${formatDuration(durationMinutes, true)}`;
 
             metaDiv.appendChild(priceSpan);
             metaDiv.appendChild(durationBadge);
@@ -1006,33 +1083,30 @@ class CatalogView {
             // F-12: Chip de especialista disponible
             if (profs.length > 0) {
                 const profsBadge = document.createElement('span');
-                profsBadge.className = 'inline-flex items-center gap-1 text-[11px] font-medium text-primary-700 dark:text-primary-300 bg-primary-50 dark:bg-primary-950/40 px-2 py-0.5 rounded-md border border-primary-200/40';
+                profsBadge.className = 'service-card__professional';
                 const firstName = profs[0].first_name || 'Especialista';
                 const extra = profs.length > 1 ? ` +${profs.length - 1}` : '';
-                profsBadge.innerHTML = `<span class="text-[10px]">👤</span> ${escapeHtml(firstName)}${extra}`;
+                profsBadge.textContent = `👤 ${firstName}${extra}`;
                 profsBadge.title = 'Especialistas habilitados: ' + profs.map(p => p.full_name || p.first_name).join(', ');
                 metaDiv.appendChild(profsBadge);
             }
 
-            infoDiv.appendChild(h3);
             infoDiv.appendChild(metaDiv);
-
-            leftDiv.appendChild(iconDiv);
-            leftDiv.appendChild(infoDiv);
+            detailsButton.append(iconDiv, infoDiv);
 
             const reserveBtn = document.createElement('button');
-            reserveBtn.className = 'px-4 py-2 bg-brand-cyan text-white font-semibold text-sm rounded-xl hover:bg-brand-cyanHover transition transform hover:-translate-y-0.5 whitespace-nowrap';
+            reserveBtn.type = 'button';
+            reserveBtn.className = 'service-card__reserve';
             reserveBtn.textContent = 'Reservar';
-            // F-09: stopPropagation evita que el click en "Reservar" abra el modal de detalle
-            reserveBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
+            reserveBtn.addEventListener('click', () => {
                 this.selectService(id, name, price);
             });
 
-            card.appendChild(leftDiv);
-            card.appendChild(reserveBtn);
+            card.append(detailsButton, reserveBtn);
             grid.appendChild(card);
         });
+
+        this.applyFilters();
     }
 
     /**
@@ -1054,7 +1128,6 @@ class CatalogView {
         const icon     = this.SERVICE_ICONS[catNorm] || this.SERVICE_ICONS.default;
         const gradient = this.CATEGORY_GRADIENTS[catNorm] || this.CATEGORY_GRADIENTS.default;
         const tips     = this.CATEGORY_TIPS[catNorm] || this.CATEGORY_TIPS.default;
-        const priceFormatted = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(parseFloat(price));
 
         // Skeleton Loader inmediato — el modal se abre en 0ms mientras carga la API
         this.modal.open({
@@ -1083,11 +1156,12 @@ class CatalogView {
             }
 
             const descRaw        = serviceData.description || '';
-            const descText       = descRaw.trim() || `Servicio profesional de ${escapeHtml(name)} en nuestra estética. Agenda tu cita y déjate cuidar por nuestras especialistas.`;
+            const descText       = descRaw.trim() || `Servicio profesional de ${name} en nuestra estética. Agenda tu cita y déjate cuidar por nuestras especialistas.`;
             const cleanupMin     = parseInt(serviceData.cleanup_margin_minutes || 0, 10);
             const durationReal   = parseInt(serviceData.duration_minutes || durationMinutes || 30, 10);
             const categoryLabel  = serviceData.category_name || cat || 'General';
-            const priceReal      = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(parseFloat(serviceData.base_price || price));
+            const priceAmount    = Number(serviceData.base_price ?? price) || 0;
+            const priceReal      = formatCatalogPrice(priceAmount);
 
             const cleanupHTML = cleanupMin > 0
                 ? `<div class="flex items-center gap-2 bg-amber-50 dark:bg-amber-900/20 border border-amber-100 dark:border-amber-800/30 rounded-xl px-3 py-2">
@@ -1109,8 +1183,8 @@ class CatalogView {
             const mediaItems = Array.isArray(serviceData.media) ? serviceData.media : [];
             const recProducts = Array.isArray(serviceData.recommended_products) ? serviceData.recommended_products : [];
             const heroHtml = (mediaItems.length > 0 && window.InstagramCarousel)
-                ? `<div id="serviceDetailCarousel">${window.InstagramCarousel.renderHtml(mediaItems)}</div>`
-                : `<div class="rounded-2xl mb-4 overflow-hidden relative" style="background: ${escapeHtml(gradient)}; min-height: 120px;">
+                ? `<div id="serviceDetailCarousel" class="service-detail-gallery">${window.InstagramCarousel.renderHtml(mediaItems, name)}</div>`
+                : `<div class="service-detail-placeholder rounded-2xl mb-4 overflow-hidden relative" style="background: ${escapeHtml(gradient)};">
                     <div class="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
                         <span class="text-5xl mb-2 drop-shadow-sm">${icon}</span>
                         <span class="inline-flex items-center gap-1.5 px-3 py-1 bg-white/20 backdrop-blur-sm rounded-full text-white text-xs font-semibold">
@@ -1146,18 +1220,17 @@ class CatalogView {
                 ${heroHtml}
 
                 <!-- Precio + Duración destacados (F-11) -->
-                <div class="flex items-center justify-between mb-4 px-1">
+                <div class="service-detail-summary mb-4 px-1">
                     <div>
                         <p class="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Precio</p>
                         ${(() => {
                             const loyaltyDiscount = (window.AppClient && window.AppClient.loyaltyManager) ? window.AppClient.loyaltyManager.getDiscountPercentage() : 0;
-                            if (loyaltyDiscount > 0) {
-                                const numP = parseFloat(String(price).replace(/[^0-9.]/g, '')) || 0;
-                                const finalP = Math.round(numP * (1 - loyaltyDiscount / 100));
+                            if (loyaltyDiscount > 0 && priceAmount > 0) {
+                                const finalPrice = formatCatalogPrice(Math.round(priceAmount * (1 - loyaltyDiscount / 100)));
                                 return `
                                     <div class="flex items-baseline gap-1.5 flex-wrap">
                                         <span class="text-xs text-slate-400 line-through">${escapeHtml(priceReal)}</span>
-                                        <span class="text-xl font-extrabold text-emerald-500 leading-tight">$${finalP.toLocaleString('es-CO')}</span>
+                                        <span class="text-xl font-extrabold text-emerald-500 leading-tight">${escapeHtml(finalPrice)}</span>
                                         <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">VIP -${loyaltyDiscount}%</span>
                                     </div>
                                 `;
@@ -1198,7 +1271,7 @@ class CatalogView {
             `);
 
             if (mediaItems.length > 0 && window.InstagramCarousel) {
-                window.InstagramCarousel.bind(document.getElementById('serviceDetailCarousel'), mediaItems);
+                window.InstagramCarousel.bind(document.getElementById('serviceDetailCarousel'), mediaItems, name);
             }
             document.querySelectorAll('.rec-prod-card[data-rec-product-id]').forEach((btn) => {
                 btn.addEventListener('click', () => {
@@ -1256,7 +1329,9 @@ class CatalogView {
     filterByCategory(cat) {
         this.currentCategory = cat;
         document.querySelectorAll('.cat-filter').forEach(btn => {
-            btn.classList.toggle('active', btn.getAttribute('data-cat') === cat);
+            const isActive = btn.getAttribute('data-cat') === cat;
+            btn.classList.toggle('active', isActive);
+            btn.setAttribute('aria-pressed', String(isActive));
         });
         this.applyFilters();
     }
@@ -1284,9 +1359,14 @@ class CatalogView {
             const matchSearch = !search || title.includes(search) || profNames.includes(search) || desc.includes(search);
 
             const isVisible = matchCat && matchProf && matchSearch;
-            card.style.display = isVisible ? 'flex' : 'none';
+            card.style.display = isVisible ? 'grid' : 'none';
             if (isVisible) visibleCount++;
         });
+
+        const countLabel = document.getElementById('serviceResultCount');
+        if (countLabel) {
+            countLabel.textContent = `${visibleCount} ${visibleCount === 1 ? 'servicio disponible' : 'servicios disponibles'}`;
+        }
 
         // Feedback cuando no hay servicios con los filtros aplicados
         const grid = document.getElementById('servicesGrid');
@@ -1960,12 +2040,16 @@ class CatalogView {
         const srvGrid = document.getElementById('servicesGrid');
         const prodGrid = document.getElementById('productsGrid');
         const catFilters = document.getElementById('categoryFilters');
+        const resultCount = document.getElementById('serviceResultCount');
         const profFilters = document.getElementById('professionalFilters')?.parentElement;
 
         const isProd = mode === 'products';
         tabSrv?.classList.toggle('active', !isProd);
         tabProd?.classList.toggle('active', isProd);
+        tabSrv?.setAttribute('aria-selected', String(!isProd));
+        tabProd?.setAttribute('aria-selected', String(isProd));
         srvGrid?.classList.toggle('hidden', isProd);
+        resultCount?.classList.toggle('hidden', isProd);
         if (prodGrid) {
             prodGrid.classList.toggle('hidden', !isProd);
             prodGrid.classList.toggle('flex', isProd);
@@ -4256,11 +4340,11 @@ class LoyaltyManager {
 
         // Función para cargar niveles dinámicamente si no existen
         const getTiers = async () => {
-            if (window.appLoyaltyTiers) return window.appLoyaltyTiers;
+            if (Array.isArray(window.appLoyaltyTiers)) return window.appLoyaltyTiers;
             try {
                 const response = await fetch('/CarolinaMoraEstetica/api/v1/loyalty/tiers');
                 const data = await response.json();
-                if (data.success) {
+                if (data.success && Array.isArray(data.data)) {
                     window.appLoyaltyTiers = data.data;
                     return data.data;
                 }
@@ -4280,8 +4364,14 @@ class LoyaltyManager {
                 }
             } else {
                 getTiers().then(tiers => {
-                    const nextTier = tiers.find(t => t.min_visits > (data.completed_visits || 0)) || tiers[tiers.length - 1];
                     if (catTierText) catTierText.textContent = 'Club de Bienestar VIP';
+                    if (tiers.length === 0) {
+                        if (catDescText) catDescText.textContent = 'Consulta en tu perfil los beneficios de fidelidad disponibles.';
+                        if (catBadge) catBadge.textContent = `${data.completed_visits || 0} visitas`;
+                        return;
+                    }
+
+                    const nextTier = tiers.find(t => t.min_visits > (data.completed_visits || 0)) || tiers[tiers.length - 1];
                     if (catDescText) catDescText.textContent = `¡Sigue agendando! Completa ${nextTier.min_visits} visitas para ascender a ${nextTier.name} y obtener un ${nextTier.discount_percentage}% de descuento.`;
                     if (catBadge) {
                         catBadge.textContent = `${data.completed_visits || 0}/${nextTier.min_visits} Visitas`;
