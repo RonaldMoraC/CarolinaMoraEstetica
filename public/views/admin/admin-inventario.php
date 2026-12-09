@@ -584,12 +584,12 @@ ob_start();
             <div class="inv-form-grid">
                 <div>
                     <label class="form-label">Precio Costo ($) <span class="inv-field-hint">0 – 50.000</span></label>
-                    <input type="number" step="0.01" min="0" max="50000" id="cost_price" class="form-control" value="0.00" required
+                    <input type="number" step="0.01" min="0" max="50000" id="cost_price" class="form-control" value="0" required
                            oninput="clampInvField(this,0,50000)">
                 </div>
                 <div>
                     <label class="form-label">Precio Venta ($) <span class="inv-field-hint">0 – 50.000</span></label>
-                    <input type="number" step="0.01" min="0" max="50000" id="unit_price" class="form-control" value="0.00" required
+                    <input type="number" step="0.01" min="0" max="50000" id="unit_price" class="form-control" value="0" required
                            oninput="clampInvField(this,0,50000)">
                 </div>
             </div>
@@ -1121,8 +1121,8 @@ function editarProducto(p) {
     document.getElementById('category_id').value = p.category_id || '';
     document.getElementById('brand_id').value = p.brand_id || '';
     document.getElementById('supplier_id').value = p.supplier_id || '';
-    document.getElementById('cost_price').value = p.cost_price || '0.00';
-    document.getElementById('unit_price').value = p.unit_price || '0.00';
+    document.getElementById('cost_price').value = String(Number(p.cost_price ?? 0));
+    document.getElementById('unit_price').value = String(Number(p.unit_price ?? 0));
     document.getElementById('current_stock').value = p.current_stock || '0';
     document.getElementById('minimum_stock').value = p.minimum_stock || '5';
 

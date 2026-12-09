@@ -370,7 +370,7 @@ ob_start();
 
             <div class="form-group">
                 <label for="precio" class="form-label">Precio ($)</label>
-                <input type="number" step="0.01" min="0" id="precio" class="form-control" placeholder="Ej. 20.00" required oninput="this.value = !!this.value && Math.abs(this.value) >= 0 ? parseFloat(this.value).toFixed(2) : null">
+                <input type="number" step="0.01" min="0" id="precio" class="form-control" placeholder="Ej. 20" required>
             </div>
 
             <div class="form-group">
@@ -705,7 +705,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 document.getElementById('servicio_id').value = s.service_id;
                 document.getElementById('nombre').value = s.name ?? '';
                 document.getElementById('categoria').value = s.category_id ?? '';
-                document.getElementById('precio').value = s.base_price ?? '';
+                document.getElementById('precio').value = String(Number(s.base_price ?? 0));
                 document.getElementById('duracion').value = s.duration_minutes ?? '';
                 document.getElementById('descripcion').value = s.description ?? '';
                 document.getElementById('formTitle').textContent = 'Modificar Servicio';
