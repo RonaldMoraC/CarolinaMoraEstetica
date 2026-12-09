@@ -18,7 +18,13 @@ final class PdoBranchRepository implements BranchRepositoryInterface
 
     public function findById(int $id): ?array
     {
-        $sql = "SELECT branch_id, name, address, phone, is_active, created_at, updated_at 
+        $sql = "SELECT
+                    branch_id,
+                    branch_name AS name,
+                    physical_address AS address,
+                    contact_phone AS phone,
+                    created_at,
+                    updated_at
                 FROM branch 
                 WHERE branch_id = :id";
         
@@ -32,7 +38,11 @@ final class PdoBranchRepository implements BranchRepositoryInterface
 
     public function findAll(): array
     {
-        $sql = "SELECT branch_id, name, address, phone, is_active 
+        $sql = "SELECT
+                    branch_id,
+                    branch_name AS name,
+                    physical_address AS address,
+                    contact_phone AS phone
                 FROM branch 
                 ORDER BY name ASC";
         

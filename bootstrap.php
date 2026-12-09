@@ -712,6 +712,11 @@ $lazyContainer = new class($logFilePath, $isProduction) {
                     $this->get(\App\Application\Loyalty\GetLoyaltyStatus\GetClientLoyaltyStatusUseCase::class)
                 ),
 
+            \App\Infrastructure\Loyalty\Http\GetLoyaltyTiersController::class =>
+                new \App\Infrastructure\Loyalty\Http\GetLoyaltyTiersController(
+                    $this->getPdo()
+                ),
+
             \App\Application\Loyalty\ManageTiers\UpdateLoyaltyTierUseCase::class =>
                 new \App\Application\Loyalty\ManageTiers\UpdateLoyaltyTierUseCase(
                     $this->get(\App\Infrastructure\Loyalty\Persistence\PdoLoyaltyRepository::class),
