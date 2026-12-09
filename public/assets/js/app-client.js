@@ -305,9 +305,12 @@ class ModalManager {
     constructor() {
         this.modalEl = null;
         this.previousFocus = null;
+        this.previousBodyOverflow = '';
+        this.closeOnOverlay = true;
     }
 
     open({ title, body, buttons = [], closeOnOverlay = true }) {
+        this.closeOnOverlay = closeOnOverlay;
         if (!this.modalEl) {
             this.modalEl = document.createElement('div');
             this.modalEl.className = 'app-modal-overlay';
@@ -315,7 +318,10 @@ class ModalManager {
                 <div class="app-modal" role="dialog" aria-modal="true" aria-labelledby="appModalTitle" tabindex="-1">
                     <div class="app-modal__header">
                         <h3 class="app-modal__title" id="appModalTitle"></h3>
-                        <button class="app-modal__close" aria-label="Cerrar">&times;</button>
+                        <button type="button" class="app-modal__close" aria-label="Cerrar ventana">
+                            <span aria-hidden="true">&times;</span>
+                            <span class="app-modal__close-label">Cerrar</span>
+                        </button>
                     </div>
                     <div class="app-modal__body"></div>
                     <div class="app-modal__footer"></div>
@@ -323,7 +329,7 @@ class ModalManager {
             `;
             this.modalEl.querySelector('.app-modal__close').addEventListener('click', () => this.close());
             this.modalEl.addEventListener('click', (e) => {
-                if (e.target === this.modalEl && closeOnOverlay) this.close();
+                if (e.target === this.modalEl && this.closeOnOverlay) this.close();
             });
             document.addEventListener('keydown', (e) => {
                 if (e.key === 'Escape' && this.isOpen()) this.close();
@@ -334,6 +340,7 @@ class ModalManager {
         const wasOpen = this.isOpen();
         if (!wasOpen) {
             this.previousFocus = document.activeElement;
+            this.previousBodyOverflow = document.body.style.overflow;
         }
 
         this.modalEl.querySelector('.app-modal__title').textContent = title;
@@ -370,14 +377,15 @@ class ModalManager {
     }
 
     close() {
-        if (this.modalEl) {
-            this.modalEl.classList.remove('app-modal-overlay--visible');
-            document.body.style.overflow = '';
-            if (this.previousFocus instanceof HTMLElement && this.previousFocus.isConnected) {
-                this.previousFocus.focus();
-            }
-            this.previousFocus = null;
+        if (!this.modalEl || !this.isOpen()) return;
+
+        this.modalEl.classList.remove('app-modal-overlay--visible');
+        document.body.style.overflow = this.previousBodyOverflow;
+        this.previousBodyOverflow = '';
+        if (this.previousFocus instanceof HTMLElement && this.previousFocus.isConnected) {
+            this.previousFocus.focus();
         }
+        this.previousFocus = null;
     }
 
     isOpen() {
@@ -1271,7 +1279,12 @@ class CatalogView {
             `);
 
             if (mediaItems.length > 0 && window.InstagramCarousel) {
-                window.InstagramCarousel.bind(document.getElementById('serviceDetailCarousel'), mediaItems, name);
+                window.InstagramCarousel.bind(
+                    document.getElementById('serviceDetailCarousel'),
+                    mediaItems,
+                    name,
+                    { enableLightbox: false }
+                );
             }
             document.querySelectorAll('.rec-prod-card[data-rec-product-id]').forEach((btn) => {
                 btn.addEventListener('click', () => {

@@ -86,6 +86,7 @@
             .ig-lightbox img { max-width: 96vw; max-height: 82vh; object-fit: contain; border-radius: 10px; }
             .ig-lightbox-close { position: absolute; top: max(16px, env(safe-area-inset-top)); right: 16px; width: 44px; height: 44px; border-radius: 999px; border: none; background: rgba(255,255,255,0.15); color: #fff; font-size: 20px; cursor: pointer; }
             .ig-lb-prev, .ig-lb-next { min-height: 44px; padding: 8px 16px; border-radius: 10px; background: rgba(255,255,255,0.15); color: #fff; border: none; cursor: pointer; }
+            .ig-carousel--no-lightbox .ig-slide img { cursor: default; }
         `;
         document.head.appendChild(style);
     }
@@ -203,10 +204,12 @@
         `;
     }
 
-    function bind(container, items, altText = 'Galería') {
+    function bind(container, items, altText = 'Galería', options = {}) {
         if (!container || !Array.isArray(items) || items.length === 0) return;
         const track = container.querySelector('.ig-track');
         if (!track) return;
+        const enableLightbox = options.enableLightbox !== false;
+        container.classList.toggle('ig-carousel--no-lightbox', !enableLightbox);
 
         const counter = container.querySelector('.ig-counter');
         const dots = Array.from(container.querySelectorAll('.ig-dot'));
@@ -248,12 +251,13 @@
             }
         }
 
-        // Lightbox al tocar imagen
-        track.querySelectorAll('img[data-zoom-idx]').forEach((img) => {
-            img.addEventListener('click', () => {
-                openLightbox(items, Number(img.getAttribute('data-zoom-idx')), altText);
+        if (enableLightbox) {
+            track.querySelectorAll('img[data-zoom-idx]').forEach((img) => {
+                img.addEventListener('click', () => {
+                    openLightbox(items, Number(img.getAttribute('data-zoom-idx')), altText);
+                });
             });
-        });
+        }
     }
 
     window.InstagramCarousel = { renderHtml, bind, resolveMediaUrl, resolveMediaImageUrl };

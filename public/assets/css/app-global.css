@@ -584,12 +584,27 @@
 }
 
 .app-modal__close {
-    background: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 44px;
+    min-height: 44px;
     border: none;
-    font-size: 1.4rem;
+    border-radius: 12px;
+    padding: 0 10px;
+    background: #f1f5f9;
     cursor: pointer;
     color: var(--color-text-muted);
-    padding: 4px;
+    font-size: 1.4rem;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.app-modal__close-label {
+    color: var(--color-text-dark);
+    font-size: 0.75rem;
+    font-weight: 700;
 }
 
 .app-modal__close:hover {
@@ -660,14 +675,16 @@
     }
 
     .app-modal__close {
-        width: 44px;
+        width: auto;
+        min-width: 84px;
         height: 44px;
-        flex: 0 0 44px;
+        flex: 0 0 auto;
     }
 
     .app-modal__body {
         margin-bottom: 8px;
         padding: 0 1px 4px;
+        -webkit-overflow-scrolling: touch;
     }
 
     .app-modal__footer {
@@ -741,6 +758,14 @@ html, body {
 }
 
 .dark .app-modal__close:hover {
+    color: #fff;
+}
+
+.dark .app-modal__close {
+    background: rgb(255 255 255 / 10%);
+}
+
+.dark .app-modal__close-label {
     color: #fff;
 }
 
